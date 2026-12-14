@@ -32,6 +32,10 @@ MPU6050 mpu(Wire);
 // MPU6050_Init() 的探测结果，供里程计判断能否融合航向
 static bool mpu_ready = false;
 
+// 最近一次 mpu.update() 的 millis 时刻。micro-ROS 发布 /imu 时用它反推采样时刻，
+// 而不是用发布时刻；否则 OLED/Serial/UDP 阻塞会把 IMU 数据标晚几十到几百 ms。
+static volatile uint32_t last_sample_ms_ = 0;
+
 
 void MPU6050_Init() {
   
@@ -68,7 +72,7 @@ void MPU6050_Init() {
     mpu.calcOffsets(true,true); // 校准角速度和加速度-------------------------------------------
     Serial.print("Done!\n");
   }
-  
+  last_sample_ms_ = millis();
 }
 
 unsigned long timer = 0;
@@ -98,6 +102,11 @@ void MPU6050_check() {
 // ============================================================
 void updateMPU() {
   mpu.update();
+  last_sample_ms_ = millis();
+}
+
+uint32_t MPU6050_LastSampleMs() {
+  return last_sample_ms_;
 }
 
 bool MPU6050_IsReady() {

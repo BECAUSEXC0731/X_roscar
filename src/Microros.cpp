@@ -33,6 +33,7 @@ extern odom_t odom;
 #include "nav_msgs/msg/odometry.h"//里程计的消息接口
 #include "micro_ros_utilities/string_utilities.h"//引入字符串内存分配初始化工具
 #include "ConfigManager.h"//配网管理
+#include <ESPmDNS.h>// mDNS 解析上位机主机名
 
 // 声明一些结构体对象
 rcl_allocator_t allocator;             // 用于动态内存分配
@@ -62,10 +63,26 @@ float target_angular = 0;  // rad/s
 // 定时器回调函数
 void timer_callback(rcl_timer_t *timer1, int64_t last_call_time)
 { //完成里程计的发布
-    odom_update(getMPUYaw(), MPU6050_IsReady());
-    int64_t stamp =rmw_uros_epoch_millis();
-    msg_odom.header.stamp.sec = static_cast<int32_t>(stamp / 1000);
-    msg_odom.header.stamp.nanosec = static_cast<uint32_t>(stamp % 1000 )*1e6;
+    // cmd_vel 看门狗：500ms 没收到新命令就停车。
+    // 否则上位机/agent/WiFi 崩溃时，PID 会一直保持最后一次目标速度。
+    if (millis() - lastCmdReceivedMs > 500)
+    {
+        target_linear  = 0;
+        target_lateral = 0;
+        target_angular = 0;
+        for (int i = 0; i < WHEEL_NUM; i++)
+        {
+            run[i].Pid_setgoal(i + 1, 0);
+        }
+    }
+
+    // 原始 MPU yaw 在背装/安装方向下左转为负；固件内部航向融合需要与
+    // 轮速角速度同号（左转为正），这里取反后再融合。
+    // 发布的 /imu 仍保持原始符号，由上位机 imu_repub 的 mirror_mounting 处理。
+    odom_update(-getMPUYaw(), MPU6050_IsReady());
+    const int64_t odom_stamp_ms = rmw_uros_epoch_millis();
+    msg_odom.header.stamp.sec = static_cast<int32_t>(odom_stamp_ms / 1000);
+    msg_odom.header.stamp.nanosec = static_cast<uint32_t>(odom_stamp_ms % 1000) * 1e6;
     msg_odom.pose.pose.position.x = odom.x;
     msg_odom.pose.pose.position.y = odom.y;
     msg_odom.pose.pose.orientation.w = cos(odom.angle/2);
@@ -83,9 +100,17 @@ void timer_callback(rcl_timer_t *timer1, int64_t last_call_time)
 
     // ── 发布 MPU 姿态 (sensor_msgs/Imu) ──────────────────
     {
-        // 时间戳
-        msg_mpu.header.stamp.sec = static_cast<int32_t>(stamp / 1000);
-        msg_mpu.header.stamp.nanosec = static_cast<uint32_t>(stamp % 1000) * 1e6;
+        // 时间戳：用 mpu.update() 的采样时刻，而不是发布时刻。
+        // 发布定时器 50ms，OLED/Serial/UDP 还可能再拖几十 ms；
+        // 用发布时刻会把角速度标晚，EKF 在高转速下直接产生 ω×Δt 的航向误差。
+        uint32_t mpu_sample_ms = MPU6050_LastSampleMs();
+        int64_t mpu_stamp_ms = odom_stamp_ms;
+        if (mpu_sample_ms != 0) {
+            mpu_stamp_ms -= (int64_t)(millis() - mpu_sample_ms);
+            if (mpu_stamp_ms < 0) mpu_stamp_ms = 0;
+        }
+        msg_mpu.header.stamp.sec = static_cast<int32_t>(mpu_stamp_ms / 1000);
+        msg_mpu.header.stamp.nanosec = static_cast<uint32_t>(mpu_stamp_ms % 1000) * 1e6;
 
         // 获取欧拉角（度）
         float pitch = getMPUPitch();  // 绕 Y 轴
@@ -147,22 +172,17 @@ void timer_callback(rcl_timer_t *timer1, int64_t last_call_time)
 
 
 
-// 话题收到数据的回调函数
-void twist_callback(const void *msg_in)
+// 统一的下发速度入口：ROS cmd_vel 与 Web 控制页共用
+void Robot_ApplyVelocity(float linear_x, float linear_y, float angular_z)
 {
-    Serial.println("=== 收到 /cmd_vel 消息 ===");
-
-    // ── 点亮 STATUS 指示灯（main loop 会在超时后熄灭）──
+    // 点亮 STATUS 指示灯（main loop 会在超时后熄灭）并刷新看门狗时间戳
     digitalWrite(STUTS, HIGH);
     lastCmdReceivedMs = millis();
 
-    // 将收到的消息指针转换为指向geometry_msgs__msg__Twist的指针
-    const geometry_msgs__msg__Twist *msg = (geometry_msgs__msg__Twist *)msg_in;
-    // 将话题中的角速度赋值给目标值
-    target_angular = msg->angular.z;
-    // 将话题中的线速度换算成 mm/s（Velocity[] 的单位就是 mm/s）
-    target_linear  = msg->linear.x * 1000;
-    target_lateral = msg->linear.y * 1000;
+    target_angular = angular_z;
+    // 将 m/s 换算成 mm/s（Velocity[] 的单位就是 mm/s）
+    target_linear  = linear_x * 1000.0f;
+    target_lateral = linear_y * 1000.0f;
 
     // 运动学逆解：底盘速度 → 四个轮的轮速目标
     float wheel_target[WHEEL_NUM] = {0};
@@ -184,6 +204,19 @@ void twist_callback(const void *msg_in)
     }
 }
 
+void Robot_Stop()
+{
+    Robot_ApplyVelocity(0.0f, 0.0f, 0.0f);
+}
+
+// 话题收到数据的回调函数
+void twist_callback(const void *msg_in)
+{
+    // 不在每帧 cmd_vel 里 Serial.println：USB CDC 可能阻塞，拖慢 micro-ROS 50ms 定时器。
+    const geometry_msgs__msg__Twist *msg = (const geometry_msgs__msg__Twist *)msg_in;
+    Robot_ApplyVelocity(msg->linear.x, msg->linear.y, msg->angular.z);
+}
+
 void micro_ros_task(void *arg)
 {
     // 1. 等待 WiFi（main.cpp 已发起连接，这里只需等待）
@@ -200,17 +233,63 @@ void micro_ros_task(void *arg)
     }
     Serial.println("\nWiFi connected: " + WiFi.localIP().toString());
 
-    // 2. 从配置读取 Agent IP，设置 transport
+    // 2. 从配置读取 Agent 地址（IPv4 或 mDNS 主机名），设置 transport
     ConfigData cfg = configManager.getConfig();
     IPAddress agent_ip;
-    uint16_t agent_port = 8888;
-    // ⚠️ 校验 Agent IP，无效时回退到默认值（防止 NVS 里存了损坏的 IP 导致连不上）
-    if (!agent_ip.fromString(cfg.agent_ip))
+    uint16_t agent_port = cfg.agent_port ? cfg.agent_port : 8888;
+
+    // 机器人命名空间：diff / mecanum；空字符串表示根命名空间（单机兼容）
+    char node_namespace[18] = "";
+    if (cfg.robot_ns[0] != '\0')
     {
-        // Serial.printf("[WARN] Agent IP 无效: '%s'，回退到默认 10.109.159.51\n", cfg.agent_ip);
+        snprintf(node_namespace, sizeof(node_namespace), "/%s", cfg.robot_ns);
+    }
+
+    // 解析 Agent 地址：先按 IPv4 解析；否则用 mDNS 查询主机名（可带/不带 .local）
+    bool resolved = agent_ip.fromString(cfg.agent_ip);
+    if (!resolved)
+    {
+        String host = String(cfg.agent_ip);
+        host.trim();
+        String mdnsHost = host;
+        if (mdnsHost.endsWith(".local")) {
+            mdnsHost = mdnsHost.substring(0, mdnsHost.length() - 6);
+        }
+        for (int attempt = 0; attempt < 6 && !resolved; attempt++)
+        {
+            if (mdnsHost.length() > 0)
+            {
+                IPAddress r = MDNS.queryHost(mdnsHost.c_str(), 3000);
+                if (r != IPAddress(0, 0, 0, 0))
+                {
+                    agent_ip = r;
+                    resolved = true;
+                    break;
+                }
+            }
+            if (WiFi.hostByName(host.c_str(), agent_ip) && agent_ip != IPAddress(0, 0, 0, 0))
+            {
+                resolved = true;
+                break;
+            }
+            Serial.printf("[micro-ROS] 解析主机名 \"%s\" 失败，重试 %d/6...\n",
+                          cfg.agent_ip, attempt + 1);
+            delay(1000);
+        }
+    }
+
+    if (resolved)
+    {
+        Serial.printf("[micro-ROS] Agent: %s -> %s:%u\n",
+                      cfg.agent_ip, agent_ip.toString().c_str(), agent_port);
+    }
+    else
+    {
+        // ⚠️ 解析失败时回退到默认值（防止 NVS 里存了损坏的地址导致连不上）
+        Serial.printf("[micro-ROS] ⚠️ 无法解析 Agent 地址 \"%s\"，回退到默认 10.109.159.51\n",
+                      cfg.agent_ip);
         agent_ip.fromString("10.109.159.51");
     }
-    // Serial.printf("[micro-ROS] Agent: %s:%u\n", agent_ip.toString().c_str(), agent_port);
     set_microros_wifi_transports(cfg.ssid, cfg.password, agent_ip, agent_port);
     delay(2000); // ⚠️ 关键：给 transport 充分时间初始化
 
@@ -224,7 +303,7 @@ void micro_ros_task(void *arg)
         vTaskDelete(NULL);
     }
 
-    ret = rclc_node_init_default(&node, "fish_node", "", &support);
+    ret = rclc_node_init_default(&node, "xcar_node", node_namespace, &support);
     if (ret != RCL_RET_OK)
     {
         Serial.println("rclc_node_init_default failed!");
@@ -235,7 +314,7 @@ void micro_ros_task(void *arg)
         &sub_cmd_vel,
         &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist),
-        "/cmd_vel");
+        "cmd_vel");
     if (ret != RCL_RET_OK)
     {
         Serial.println("subscription init failed!");
@@ -259,14 +338,14 @@ void micro_ros_task(void *arg)
     msg_odom.header.frame_id = micro_ros_string_utilities_set(msg_odom.header.frame_id,"odom");
     msg_odom.child_frame_id = micro_ros_string_utilities_set(msg_odom.child_frame_id,"base_footprint");
     //初始化odom发布着和定时器
-    rclc_publisher_init_best_effort(&pub_odom, &node,ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry),"/odom");
+    rclc_publisher_init_best_effort(&pub_odom, &node,ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry),"odom");
 
     //初始化MPU姿态发布者 (sensor_msgs/Imu)
     msg_mpu.header.frame_id = micro_ros_string_utilities_set(msg_mpu.header.frame_id, "base_link");
     rclc_publisher_init_best_effort(
         &pub_mpu, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, Imu),
-        "/imu");
+        "imu");
 
     //初始化雷达扫描发布者 (sensor_msgs/LaserScan)
     msg_scan.header.frame_id = micro_ros_string_utilities_set(msg_scan.header.frame_id, "laser_frame");
@@ -275,7 +354,9 @@ void micro_ros_task(void *arg)
     // angle_max 应为「最后一个点的角度」= angle_min + (N-1)*increment；
     // 写成 2π 会隐含 N+1 个点，按 (max-min)/increment+1 算点数的消费者会错位
     msg_scan.angle_max = 2.0f * PI - msg_scan.angle_increment;
-    msg_scan.time_increment = (1.0f / 5.0f) / LIDAR_SCAN_SIZE; // 5Hz
+    // 数组按 angle 升序排列，但 parsePacket 用 index_angle = 2π - angle 写入，
+    // 索引增大对应采样时间更早；按 ROS 约定 time_increment 必须为负。
+    msg_scan.time_increment = -(1.0f / 5.0f) / LIDAR_SCAN_SIZE; // 5Hz
     msg_scan.scan_time = 1.0f / 5.0f;
     msg_scan.range_min = LIDAR_RANGE_MIN_M;   // 与解析阶段的有效量程窗口保持一致
     msg_scan.range_max = LIDAR_RANGE_MAX_M;
@@ -289,7 +370,7 @@ void micro_ros_task(void *arg)
     rclc_publisher_init_best_effort(
         &pub_scan, &node,
         ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, LaserScan),
-        "/scan");
+        "scan");
 
     //每间隔50ms调用一次回调函数
     rclc_timer_init_default(&timer1, &support, RCL_MS_TO_NS(50), timer_callback);
@@ -305,8 +386,10 @@ void micro_ros_task(void *arg)
     // 4. 主循环
     while (true)
     {
-        rclc_executor_spin_some(&executor, RCL_MS_TO_NS(100));
-        vTaskDelay(pdMS_TO_TICKS(10)); // 稍微延长让出时间
+        // 缩短单次阻塞：原来最多 100ms + 10ms，会把 50ms 的 odom/imu 定时器
+        // 拖到 110ms；改为 10ms + 1ms，让发布节奏更接近 20Hz。
+        rclc_executor_spin_some(&executor, RCL_MS_TO_NS(10));
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 
     vTaskDelete(NULL);

@@ -43,6 +43,7 @@
 #include "WiFi.h"
 
 #include <ArduinoOTA.h>    // WiFi OTA 无线升级
+#include <ESPmDNS.h>       // mDNS：x_roscar.local 访问网页 / OTA
 
 #include <Wire.h>          // 配网模式下直接点亮 OLED 需要
 
@@ -135,6 +136,8 @@ static void otaInit()
 {
     ArduinoOTA.setHostname(OTA_HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
+    // mDNS 已在 setup() 中统一启动，避免 ArduinoOTA 再次调用 MDNS.begin
+    ArduinoOTA.setMdnsEnabled(false);
 
     ArduinoOTA.onStart([]() {
         otaStopAllMotion();
@@ -252,8 +255,6 @@ void setup()
     kin_cfg.omega_scale = cfg.omega_scale;
     Kinematics_SetConfig(kin_cfg);
 
-    xTaskCreate(micro_ros_task, "uros_task", 32768, NULL, 1, NULL); // micro-ROS 任务
-
     // ── 连接 WiFi：带超时，连不上就自动进配网，绝不无限死等 ──
     WiFi.mode(WIFI_STA);
     WiFi.begin(cfg.ssid, cfg.password);
@@ -272,6 +273,28 @@ void setup()
     }
     // Serial.printf("\nWiFi connected! ESP32 IP: %s\n", WiFi.localIP().toString().c_str());
 
+    // ── 启动 mDNS：固定域名 x_roscar.local，无需再查 IP ──────
+    bool mdnsOk = MDNS.begin(OTA_HOSTNAME);
+    if (mdnsOk) {
+        MDNS.setInstanceName("X_ROSCAR");
+        MDNS.addService("http", "tcp", 80);       // Web 控制台
+        MDNS.enableArduino(3232, true);           // OTA 服务（与 ArduinoOTA 端口一致）
+        Serial.printf("🔗 mDNS: http://%s.local/\n", OTA_HOSTNAME);
+    } else {
+        Serial.println("⚠️ mDNS 启动失败，请使用 IP 访问");
+    }
+
+    // ── 启动 Web 控制台（http://x_roscar.local/ 或小车 IP）──
+    configManager.startWeb();
+    if (mdnsOk) {
+        Serial.printf("🌐 Web 控制台: http://%s.local/\n", OTA_HOSTNAME);
+    } else {
+        Serial.printf("🌐 Web 控制台: http://%s/\n", WiFi.localIP().toString().c_str());
+    }
+
+    // ── micro-ROS 任务：等 WiFi / mDNS 就绪后再启动 ─────────
+    xTaskCreate(micro_ros_task, "uros_task", 32768, NULL, 1, NULL);
+
     // ── MPU6050 初始化（同时初始化 I2C 总线 & 启用 Bypass 模式）─
     MPU6050_Init(); // 初始化MPU6050
 
@@ -283,7 +306,8 @@ void setup()
 
     // Distance_chect_Init();//初始化测距模块
 
-    Encoder_Init(); // 编码器初始化
+    Encoder_SetMmPerTick(cfg.mm_per_tick); // 编码器脉冲当量（网页可调）
+    Encoder_Init();                        // 编码器初始化
 
     my_motor[0].Motor_Setup(); // 初始化电机引脚和PWM
 
@@ -323,6 +347,15 @@ void loop()
 
     // ── 配网键：运行中按下就进配网（刹车后不返回）──────────
     checkCfgButton();
+
+    // ── Web 控制台：处理 HTTP 请求（控制 / 状态 / PID 配置）──
+    configManager.handleClient();
+
+    // ── 指令看门狗：Web/ROS 超过 500ms 没有新指令就停车 ──
+    //    （micro-ROS 定时器里的看门狗在未连上 Agent 时不运行，这里兜底）
+    if (lastCmdReceivedMs != 0 && millis() - lastCmdReceivedMs > 500) {
+        for (int i = 0; i < 4; i++) run[i].Pid_setgoal(i + 1, 0);
+    }
 
     // ── STATUS 指示灯：收到 cmd_vel 后亮 150ms 后熄灭 ────
     if (millis() - lastCmdReceivedMs > 150) {

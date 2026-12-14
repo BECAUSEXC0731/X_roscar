@@ -26,8 +26,10 @@ int64_t last_time_K = 0;
 odom_t odom;
 
 // 航向融合增益：每个里程计周期把轮速积分出的角度往 MPU 航向拉一点。
-// 50ms 周期下 0.02 约为 2.5s 时间常数；置 0 即完全退化为纯轮速积分。
-#define ODOM_YAW_FUSE_GAIN 0.02f
+// 2026-12-06：实测固件 MPU yaw 与轮速角速度存在约 90° 的方向不一致，
+// 融合会把 odom x/y 的积分方向拉偏（前进时横着走）。
+// ROS EKF 的航向由 /imu_rotated 的 vyaw 负责，固件 odom 只用轮速角积分 x/y。
+#define ODOM_YAW_FUSE_GAIN 0.0f
 
 // ω = 1rad/s 时单侧轮速的变化量：
 //   差速 → 轮距/2        麦轮 → (轮距+轴距)/2
@@ -65,6 +67,7 @@ const KinematicsConfig &Kinematics_GetConfig()
 // 运动学逆解，输出机器人的轮速
 void Kinematics_inverse(float linear_x, float linear_y, float angular_z, float out[WHEEL_NUM])
 {
+    // 电机正转方向即用户定义的物理车头；不要在这里翻转前进符号。
     float rot = angular_z * rotation_radius();
 
     if (cfg_.type == KIN_MECANUM)

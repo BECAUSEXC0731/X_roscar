@@ -21,6 +21,7 @@
 
 
 void Pid_controller_init();
+void Pid_ApplyParams();   // 从 ConfigManager 读取 PID 参数并立即应用到 4 个控制器
 
 void Pid_controller_run(float TARGET);//一次控制所有电机
 

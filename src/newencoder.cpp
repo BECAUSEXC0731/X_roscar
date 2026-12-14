@@ -26,15 +26,28 @@ ESP32Encoder encoders[4];
 // 测速参数
 // ============================================================
 // 固定采样窗口：不再每个 loop 都算一次速度，而是每 20ms 结算一次。
-// 速度量子 = MM_PER_TICK / 0.02s = 14 mm/s
+// 速度量子 = mm_per_tick / 0.02s（默认 0.28 → 14 mm/s）
 // （原来按约 2ms 的 loop 周期算，量子是 140 mm/s，所以低速时只在 0/140 之间跳）
 static const uint32_t VELOCITY_SAMPLE_US = 20000;
 
-// 每个编码器计数对应的轮子位移（沿用原标定）
-static const float MM_PER_TICK = 0.28f;
-
+// 每个编码器计数对应的轮子位移（mm/tick）。
+// 默认沿用原标定 0.28；开机时由 ConfigManager 的网页配置覆盖。
+// 计算方式：π × 轮径(mm) / (PPR × 2 × 减速比)，半正交计数即 2 倍频。
+// static float mm_per_tick = 0.28f;
+static float mm_per_tick = 0.60f;
 // 一阶低通滤波系数（0~1）：抑制编码器量化带来的速度跳变
 static const float VELOCITY_ALPHA = 0.5f;
+
+// 设置脉冲当量：越界值直接忽略，避免网页填错导致速度离谱
+void Encoder_SetMmPerTick(float mm)
+{
+    if (mm >= 0.001f && mm <= 20.0f) mm_per_tick = mm;
+}
+
+float Encoder_GetMmPerTick()
+{
+    return mm_per_tick;
+}
 
 // 编码器初始化
 void Encoder_Init()
@@ -93,7 +106,7 @@ bool Velocity_Check()
     for (int i = 0; i < 4; i++) {
         int64_t current = encoders[i].getCount();
         // 整个窗口内的位移 / 窗口时长，量化误差被摊薄到 20ms
-        float raw = (current - last_encoder[i]) * MM_PER_TICK / dt;
+        float raw = (current - last_encoder[i]) * mm_per_tick / dt;
         last_encoder[i] = current;
 
         // 一阶低通：v = v + α(raw - v)

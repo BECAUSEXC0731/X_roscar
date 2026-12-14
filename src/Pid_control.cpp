@@ -14,32 +14,20 @@
  * limitations under the License.
  */
 
+ 
+//df
 #include "Pid.h"
 #include "Motor_control.h"
 #include "newencoder.h"
 #include "Arduino.h"
 #include "Pid_control.h"
+#include "ConfigManager.h"
 
-
-
-#define KP1 0.43
-#define KI1 0.06
-#define KD1 0.035
-
-#define KP2 0.43
-#define KI2 0.06
-#define KD2 0.035
-
-#define KP3 0.30
-#define KI3 0.03
-#define KD3 0.01
-
-#define KP4 0.30
-#define KI4 0.03
-#define KD4 0.01
-
-
-
+// PID 默认值现已由 ConfigManager 统一管理（可网页修改、存 NVS）：
+//   电机1 FL: Kp=0.28  Ki=0.10  Kd=0.01
+//   电机2 RL: Kp=0.254 Ki=0.08  Kd=0.05
+//   电机3 RR: Kp=0.255 Ki=0.08  Kd=0.01
+//   电机4 FR: Kp=0.255 Ki=0.09  Kd=0.01
 
 
 #define LIMIT 100
@@ -48,14 +36,19 @@ PIDController pid_controller[4];
 extern My_motor my_motor[4];
 extern float Velocity[4];
 
+// 从配置读取 PID 参数并应用到四个控制器（网页修改后可热更新，无需重启）
+void Pid_ApplyParams()
+{
+    ConfigData cfg = configManager.getConfig();
+    for (int i = 0; i < 4; i++) {
+        pid_controller[i].Set_Pid(cfg.pid_kp[i], cfg.pid_ki[i], cfg.pid_kd[i]);
+    }
+}
+
 // 初始化PID三个参数-------------------------------------------------------------
 void Pid_controller_init()
 {
-
-    pid_controller[0].Set_Pid(KP1, KI1, KD1);
-    pid_controller[1].Set_Pid(KP2, KI2, KD2);
-    pid_controller[2].Set_Pid(KP3, KI3, KD3);
-    pid_controller[3].Set_Pid(KP4, KI4, KD4);
+    Pid_ApplyParams();
 
     pid_controller[0].Out_limit(LIMIT, -LIMIT);
     pid_controller[1].Out_limit(LIMIT, -LIMIT);

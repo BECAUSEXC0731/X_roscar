@@ -91,7 +91,7 @@ void OledDisplay::clear()
 
 // ============================================================
 // 刷新界面：IP + 4 路轮速（带正负号）+ 航向角
-// 限频 10Hz（100ms）
+// 限频 2Hz（500ms）
 //
 // 布局（128×64 OLED）：
 //   行0 (y=0)  : IP: xxx.xxx.xxx.xxx
@@ -105,8 +105,9 @@ void OledDisplay::updateDisplay(const float speeds[4], float yawDeg)
     if (!initialized_) return;
 
     unsigned long now = millis();
-    // 整屏 I2C 刷新会阻塞约 20~30ms，降到 10Hz 以减小对控制环的干扰
-    if (now - lastUpdateMs_ < 100) return;  // 10Hz 限频
+    // 整屏 I2C 刷新会阻塞约 20~30ms；降到 2Hz，把主 loop 的采样/PID 时间让出来。
+    // IMU 已按采样时刻单独打戳，OLED 延迟不会再被当成“当前时刻”。
+    if (now - lastUpdateMs_ < 500) return;  // 2Hz 限频
     lastUpdateMs_ = now;
 
     display_.clearDisplay();
