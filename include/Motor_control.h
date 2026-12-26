@@ -34,7 +34,7 @@ public:
     My_motor() = default;
 
     // 一次性初始化所有电机（放到 setup() 中调用一次即可）
-    void Motor_Setup();
+    bool Motor_Setup();
 
     // 运行电机：pwm = -100 ~ 100，自动处理方向、刹车
     void Motor_Run(int ID, float pwm);

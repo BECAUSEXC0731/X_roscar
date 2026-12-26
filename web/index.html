@@ -1,0 +1,592 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f1f5f5">
+<title>X_ROSCAR · 底盘控制台</title>
+<style>
+:root{--ink:#162e36;--dim:#587079;--line:#dce5e7;--green:#007c67;--mint:#4ae2b2;--red:#c03440}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f1f5f5;color:var(--ink);font:14px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+button,input,select{font:inherit;color:inherit;min-width:0}
+button,a{touch-action:manipulation;cursor:pointer}
+button{background:none;border:0;padding:0;font-weight:600}
+button:disabled{opacity:.43;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #32ba9a;outline-offset:3px}
+a{color:inherit;text-decoration:none}
+[hidden]{display:none!important}
+svg{vertical-align:middle;display:block}
+.wrap{max-width:1010px;margin:auto;padding:0 24px}
+header{background:white;border-bottom:1px solid var(--line)}
+.row,nav,.brand,.live,.pair,.sectionTitle{display:flex;align-items:center;gap:10px}
+.row,.sectionTitle{justify-content:space-between}
+header .wrap{height:74px}
+.brand{font:800 19px system-ui;letter-spacing:-.7px;gap:9px}
+nav{height:100%;gap:32px}
+nav a{display:grid;place-items:center;height:100%;border-bottom:3px solid transparent;color:var(--dim);padding:3px 4px 0;font-weight:600}
+nav a[aria-current=page]{border-color:var(--green);color:var(--green)}
+.outline,.action{border-radius:10px;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid #cedbdd;background:white}
+.outline:hover,nav a:hover{color:var(--green);border-color:#8fc6ba}
+.action{color:white;background:var(--green);border-color:var(--green)}
+.action:hover{background:#006955}
+.danger{background:#fff2f3;border-color:#ffcbce;color:var(--red)}
+main{padding-bottom:36px!important}
+.top{margin:28px 0 18px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:25px;letter-spacing:-.5px}
+h2{font-size:17px}
+small,.sub,.metric span,.status{color:var(--dim);font-size:13px}
+.live{gap:7px;font-size:13px;color:var(--dim)}
+.dot{width:8px;height:8px;border-radius:50%;background:#d49a3b}
+.online .dot{background:#00a780;box-shadow:0 0 0 4px #daf5ed}
+#ip,output,.num,.wheel b{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+#ip{padding-left:12px;margin-left:6px;border-left:1px solid #c7d4d7}
+.grid{display:grid;grid-template-columns:1.08fr 1fr;gap:20px}
+.stack{display:grid;gap:18px}
+.card{border-radius:20px;background:white;border:1px solid var(--line);padding:23px;box-shadow:0 3px 5px #15384303,0 10px 24px #15384304;min-width:0}
+.console{background:#122d36;color:white;position:relative;overflow:hidden;border:0;display:flex;flex-direction:column;justify-content:space-between}
+.console:before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#2d6d7044,transparent 72%),radial-gradient(#ffffff12 1px,transparent 1px) 0 0/15px 15px}
+.console>*{position:relative}
+.chip{border-radius:8px;background:#e6f5f1;color:var(--green);padding:4px 10px;font-size:12px;font-weight:600}
+.console .chip{background:#22444b;color:#94efd0}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);width:min(84%,300px);aspect-ratio:1;margin:21px auto;gap:7px;position:relative}
+.pad:before,.pad:after{position:absolute;content:'';inset:-4%;border:1px solid #96d0ca24;border-radius:50%;pointer-events:none}
+.pad:after{inset:10%;border-style:dashed}
+.pad button,.rotate button{display:flex;align-items:center;justify-content:center;gap:10px;background:#284852;color:#ecfffd;border:1px solid #ffffff18;border-radius:18px;touch-action:none;user-select:none;-webkit-user-select:none;position:relative;z-index:1;box-shadow:0 3px 0 #071d236b}
+.pad button svg{width:31px;height:31px}
+.pad button[data-side]{background:#204049;color:#bdced2}
+.pad button:disabled{background:transparent;border:dashed 1px #cbe0e044;box-shadow:none;color:#66838b}
+.pad #stop{color:white;background:#dc414d;border-color:#fc7f85;flex-direction:column;gap:6px;font-size:14px}
+#stop i{display:block;width:18px;height:18px;background:white;border-radius:4px}
+#stop:active{background:#af2834}
+.rotate{display:flex;gap:12px}
+.rotate button{flex:1;height:52px;border-radius:13px;font-weight:500}
+.rotate svg{width:23px}
+.console button.on{color:#123039;background:var(--mint);box-shadow:0 0 24px #52d8ae44;transform:translateY(2px)}
+#driveState{color:var(--mint);font-size:13px;font-weight:500}
+#driveState.alert,.alert{color:var(--red)}
+#driveState.alert{color:#ff969a}
+#switch{width:100%;margin-top:13px}
+.metric{margin-top:15px}
+.metric output{font-size:20px;color:var(--green);font-weight:700}
+.metric small{display:inline-block;min-width:38px;text-align:right}
+input[type=range]{width:100%;height:22px;accent-color:var(--green);margin:6px 0 0;cursor:pointer}
+.diagram{display:grid;grid-template-columns:1fr 40% 1fr;align-items:center;text-align:center;gap:0;margin:10px 0 13px}
+.diagram>svg{width:100%;height:175px;grid-column:2;grid-row:1/3}
+.wheel{display:grid;justify-items:center;gap:3px}
+.wheel b{font-size:23px;line-height:1.2}
+.wheel i{height:4px;border-radius:2px;background:#e5eeef;width:70%;overflow:hidden}
+.wheel i:before{content:'';display:block;height:100%;width:var(--pct,0%);background:var(--green);transition:width .25s}
+.wheel.rev i:before{background:#c47c22;margin-left:auto}
+.status{display:flex;align-items:center;justify-content:space-around;border-top:1px solid var(--line);padding-top:14px;gap:5px}
+.status span:before{content:'';display:inline-block;background:#bdc9cc;width:7px;height:7px;margin-right:6px;border-radius:50%;vertical-align:2px}
+.status .ok:before{background:#00ac82}
+.status .bad:before{background:#dc9523}
+#notice{padding:11px 15px;margin:0 0 15px;border:1px solid #ebc48c;background:#fff7e8;color:#845820;border-radius:10px}
+#notice:empty{display:none}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px;margin-top:18px}
+.presetbar{display:flex;align-items:end;gap:10px;margin:16px 0 0}
+.presetbar label{display:grid;gap:6px;font-size:13px;color:var(--dim);flex:1;min-width:0}
+.presetbar .outline{padding:10px 14px;min-height:46px;white-space:nowrap}
+.fields label,.fields legend{display:grid;gap:6px;font-size:13px;color:var(--dim)}
+.wide{grid-column:1/-1}
+input:not([type=range],[type=checkbox]),select{width:100%;background:#f8fafb;padding:11px 12px;border:1px solid #d6e1e3;border-radius:9px;font-size:16px;color:var(--ink)}
+input:disabled,input:read-only:not([type=range],[type=checkbox]){opacity:.55}
+.fields .check{display:flex;align-items:center}
+input[type=checkbox]{accent-color:var(--green);width:16px;height:16px;margin:0}
+.pwd{display:flex;position:relative}
+.pwd input{padding-right:54px!important}
+.pwd button{position:absolute;right:12px;top:12px;color:var(--green)}
+#config .card,#pid{padding:24px}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:16px}
+.actions .action{min-height:46px}
+#pid{margin-top:24px}
+.pidgrid{display:grid;grid-template-columns:90px repeat(3,minmax(0,1fr));gap:12px;align-items:center;margin-top:16px}
+.pidgrid span{color:var(--dim);font-size:13px}
+dialog{max-width:min(490px,92vw);max-height:83dvh;border:none;border-radius:20px;color:var(--ink);padding:0;box-shadow:0 20px 80px #09222940}
+dialog::backdrop{background:#081d29a6}
+dialog .row{position:sticky;top:0;padding:16px 22px;border-bottom:1px solid var(--line);background:white}
+dialog .row button{font-size:24px;width:36px}
+details{margin:0 22px;border-bottom:1px solid var(--line)}
+details:last-child{margin-bottom:12px;border:none}
+summary{cursor:pointer;font-weight:650;padding:15px 0}
+#diagnostics{white-space:pre-line;font-variant-numeric:tabular-nums}
+details p{color:var(--dim);line-height:1.9;padding-bottom:14px}
+@media(max-width:720px){
+.wrap{padding:0 15px;max-width:510px}header .wrap{height:60px}.brand{font-size:15px;gap:5px}.brand svg{width:26px}
+nav{gap:12px}nav a{padding-inline:1px;font-size:13px}#helpBtn{padding:8px;font-size:13px;gap:4px}
+.top{margin:16px 0 12px}h1{font-size:21px}h2{font-size:16px}
+.grid{grid-template-columns:1fr;gap:13px}.card,#config .card,#pid{padding:16px;border-radius:16px}.stack{gap:13px}
+.pad{width:min(72%,240px,31vh);min-width:186px;gap:6px;margin:14px auto}.pad button{border-radius:13px}.pad button svg{width:25px;height:25px}
+.rotate button{height:45px}.metric{margin-top:10px}.metric output{font-size:17px}
+.fields{gap:12px}.actions .action{flex:1}.pidgrid{grid-template-columns:56px repeat(3,minmax(0,1fr));gap:7px}.pidgrid input{padding:10px 4px!important}
+.presetbar{gap:8px}.presetbar .outline{padding:10px 11px}
+#pid{margin-top:18px}.actions{flex-wrap:wrap}.diagram>svg{height:145px}
+}
+@media(max-width:370px){#helpBtn svg{display:none}.brand{font-size:14px}nav{gap:8px}#ip{padding-left:6px;margin-left:0}}
+</style>
+</head>
+<body>
+<header><div class="wrap row">
+<a class="brand" href="/"><svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#0b413e"/><path d="M8 9h7l13 18h-7zm13 0h7l-6 8-3-5zM8 27l6-8 3 5-2 3z" fill="#54e5b9"/></svg>X_ROSCAR</a>
+<nav><a href="/" id="controlLink">控制台</a><a href="/config" id="configLink">设备设置</a></nav>
+<button class="outline" id="helpBtn"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="10" cy="10" r="8.5"/><path d="M7.6 7.6a2.5 2.5 0 1 1 3.4 2.3q-1 .4-1 1.9M10 13.4v1.7"/></svg>帮助</button>
+</div></header>
+<main class="wrap">
+<div class="top row"><h1 id="title">运动控制</h1><div class="live" id="live"><i class="dot"></i><span id="connection">连接中</span><span id="ip">—</span></div></div>
+<div id="notice" role="alert"></div>
+<section class="grid" id="control">
+<div class="console card">
+<div class="row"><h2>方向控制</h2><span id="driveState" role="status">等待设备</span></div>
+<div class="pad" id="pad"></div>
+<div class="rotate">
+<button disabled data-move="0,0,1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>左转</button>
+<button disabled data-move="0,0,-1">右转<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg></button>
+</div>
+<button hidden class="outline" id="switch"></button>
+</div>
+<div class="stack">
+<div class="card"><div class="row"><h2>速度设定</h2><span class="chip" id="model">—</span></div>
+<div class="metric"><label for="maxV" class="row"><span>线速度</span><div><output id="v">0.30</output> <small>m/s</small></div></label><input id="maxV" type="range" min=".10" max=".80" step=".05" value=".30"></div>
+<div class="metric"><label for="maxW" class="row"><span>角速度</span><div><output id="w">1.20</output> <small>rad/s</small></div></label><input id="maxW" type="range" min=".30" max="2.50" step=".10" value="1.20"></div>
+</div>
+<div class="card"><div class="row"><h2>实时轮速</h2><small>mm/s</small></div>
+<div class="diagram" id="diagram">
+<svg viewBox="0 0 146 180" aria-label="车头朝上">
+<defs><pattern id="tread" width="6" height="7" patternUnits="userSpaceOnUse"><rect width="6" height="7" fill="#294550"/><path d="M0 0H6" stroke="#56717b" stroke-width="2"/></pattern><g id="wheel"><rect width="21" height="46" rx="6" fill="url(#tread)" stroke="#1e3640" stroke-width="2"/></g></defs>
+<path d="M73 2l-8 8h16z" fill="#008c71"/>
+<rect x="15" y="50" width="116" height="14" rx="3" fill="#91aab1"/><rect x="15" y="119" width="116" height="14" rx="3" fill="#91aab1"/>
+<use href="#wheel" x="3" y="32"/><use href="#wheel" x="122" y="32"/><use href="#wheel" x="3" y="105"/><use href="#wheel" x="122" y="105"/>
+<path d="M50 17h46l17 17v113l-12 15H45l-12-15V34z" fill="#e6eff0" stroke="#abc2c6" stroke-width="2"/>
+<path d="M49 28h48" stroke="#00a886" stroke-width="5" stroke-linecap="round"/>
+<circle cx="73" cy="66" r="25" fill="#c6dadc"/><circle cx="73" cy="66" r="20" fill="#25434b"/><circle cx="73" cy="66" r="13" stroke="#54dcbc" fill="none" stroke-width="2"/>
+<rect x="46" y="101" width="54" height="42" rx="7" fill="#c1d5d8"/><path d="M57 113h32m-32 9h32m-32 9h32" stroke="#72949b" stroke-width="3" stroke-linecap="round"/>
+</svg></div>
+<div class="status"><span id="ros">ROS 2</span><span id="imu">IMU</span><span id="lidar">激光雷达</span></div>
+</div>
+</div></section>
+<section id="settings" hidden>
+<div class="row" id="safety"><strong id="modeLabel"></strong><button class="outline danger" id="quickStop">急停</button></div>
+<form id="config" method="post" action="/save">
+<div class="presetbar">
+<label>常用配置（选择后可继续修改）<select id="configPresets" aria-label="常用配置"><option value="">— 选择历史配置 —</option></select></label>
+<button type="button" class="outline" id="deleteConfigPreset" disabled>删除预设</button>
+</div>
+<input type="hidden" name="preset" id="configPresetId" value="">
+<div class="grid" style="margin-top:14px">
+<div class="card"><h2>网络连接</h2><div class="fields">
+<label class="wide">WiFi 名称<input name="ssid" list="dl_ssid" required maxlength="32" autocomplete="off"></label>
+<label class="wide">WiFi 密码<div class="pwd"><input type="password" name="pass" id="password" maxlength="63" placeholder="留空保留原密码" autocomplete="new-password"><button type="button" id="reveal">显示</button></div></label>
+<label class="check wide"><input type="checkbox" name="clear_pass" id="clearPass">使用无密码网络</label>
+<label class="wide">Agent 地址<input name="ip" list="dl_ip" maxlength="63" required pattern="[A-Za-z0-9._\-]+" placeholder="IP 或主机名"></label>
+<label>UDP 端口<input name="port" list="dl_port" type="number" min="1024" max="65535" required></label>
+<label>命名空间<input name="ns" list="dl_ns" maxlength="15" pattern="[a-zA-Z_][a-zA-Z0-9_]*" placeholder="默认"></label>
+</div></div>
+<div class="card"><h2>底盘与标定</h2><div class="fields">
+<label class="wide">底盘类型<select name="kin_type" id="kin"><option value="0">四轮差速</option><option value="1">麦克纳姆轮</option></select></label>
+<label>轮距 (mm)<input type="number" name="track" list="dl_track" required min="50" max="1000" step="0.1"></label>
+<label>轴距 (mm)<input type="number" name="wheel_base" id="base" list="dl_wheel_base" required min="0" max="1000" step="0.1"></label>
+<label class="wide">角速度校准系数<input type="number" name="omega_scale" list="dl_omega_scale" required min="0.5" max="2" step=".001"></label>
+<label class="wide">编码器脉冲当量 (mm/tick)<input type="number" name="mm_per_tick" list="dl_mm_per_tick" required min=".001" max="20" step=".0001"></label>
+</div></div></div>
+<datalist id="dl_ssid"></datalist><datalist id="dl_ip"></datalist><datalist id="dl_port"></datalist><datalist id="dl_ns"></datalist>
+<datalist id="dl_track"></datalist><datalist id="dl_wheel_base"></datalist><datalist id="dl_omega_scale"></datalist><datalist id="dl_mm_per_tick"></datalist>
+<div class="actions"><span role="status"></span><button class="action" disabled>保存配置并重启</button></div>
+</form>
+<form id="pid" class="card" method="post" action="/api/pid"><h2>轮速 PID</h2>
+<div class="presetbar">
+<label>PID 预设（选择后可继续修改）<select id="pidPresets" aria-label="PID 预设"><option value="">— 选择历史 PID —</option></select></label>
+<button type="button" class="outline" id="deletePidPreset" disabled>删除预设</button>
+</div>
+<div class="pidgrid" id="pidgrid"><span>轮位</span><span>Kp</span><span>Ki</span><span>Kd</span></div>
+<div class="actions"><span role="status"></span><button class="action" disabled>应用并保存 PID</button></div>
+</form>
+</section>
+</main>
+<dialog id="help" aria-labelledby="helpTitle">
+<div class="row"><h2 id="helpTitle">使用帮助</h2><button id="close" aria-label="关闭帮助">×</button></div>
+<details id="helpDrive"><summary>遥控与快捷键</summary><p>按住方向键移动，松开减速停车。W / S 前后，Q / E 旋转，A / D 横移。方向键 ↑ ↓ 控制前后。差速底盘不能横移或斜行，灰色方向不可用。滑块设置指令速度，轮速显示编码器实测值，车头朝上。</p></details>
+<details><summary>急停与控制权</summary><p>网页开始移动时接管控制，松手不会自动恢复 ROS。点击“交还 ROS”后，新的 ROS 指令可以启动车辆。按空格或红色急停键锁定，解除后进入手动模式。指令中断 800 ms 触发制动。网络急停不能替代硬件断电；离线时请直接切断动力。</p></details>
+<details id="helpNet"><summary>配网与 ROS 2</summary><p>按住配网键 300 ms，连接 CAR_CONFIG，打开 192.168.4.1。使用 2.4 GHz WiFi；名称最多 32 字节，密码留空保留原值，无密码请勾选。保存配置会停车并重启。联网后访问 xroscar.local（iPhone/电脑）或屏幕上的 IP（Android 请用 IP）。仅在可信局域网使用。</p><p>Agent 填电脑 IPv4 或支持 mDNS 的主机名，如 ubuntu.local。UDP 端口与 Agent 一致，默认 8888。命名空间可留空，或用字母、数字和下划线，不能以数字开头。</p><p>保存过的网络/底盘配置与 PID 会自动记为常用预设（各最多 6 条，存在小车 NVS 上，换手机或电脑也能用）。在设置页顶部下拉选择后可继续修改再保存；输入框也支持从历史值下拉选择。预设密码不回显，选中含密码的预设时密码留空即沿用该预设密码。</p></details>
+<details><summary>底盘参数与编码器</summary><p>轮距是左右轮中心距，轴距是前后轮中心距。麦轮按 X 形安装，必须填写轴距。原地转多了就调小角速度系数，转少了就调大，基准为 1。</p><p>脉冲当量 = π × 轮径 ÷ (PPR × 2 × 减速比)，也可用直行距离除以计数差。单位 mm/tick，默认 0.28。</p></details>
+<details><summary>PID 在线调参</summary><p>电机 1–4 依次为左前、左后、右后、右前。Kp 为比例，Ki 为积分，Kd 为微分。先架空车轮，逐项小幅调整。PID 独立保存，运行模式下直接生效，不重启；配网模式下在下次启动时使用。保存网络与底盘不会提交未保存的 PID。</p></details>
+<details><summary>状态灯与诊断</summary><p>绿色表示已连接或近期有数据，橙色表示未连接或数据过期，灰色表示未知。网页在线不代表 ROS 已连接。驱动故障时检查电机和编码器初始化。</p><p id="diagnostics"></p></details>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const preview=location.protocol==='file:';
+const settings=preview ? location.hash==='#config' : location.pathname==='/config';
+const owner = crypto.getRandomValues(new Uint32Array(1))[0] || 1;
+let snapshot, online = false, pending = false, loading = false, revision = 0, seq = 0, misses = 0;
+let current = null, timer, busy = false, held = {}, pointer = null, ready = false;
+let configPresets = [], pidPresets = [], selectedConfigPreset = -1, selectedPidPreset = -1;
+const keys = {w:[1,0,0],s:[-1,0,0],arrowup:[1,0,0],arrowdown:[-1,0,0],a:[0,1,0],d:[0,-1,0],q:[0,0,1],e:[0,0,-1]};
+const names = ['左前','前进','右前','左移','急停','右移','左后','后退','右后'];
+for (let i=0;i<9;i++) {
+  const x=1-Math.floor(i/3), y=1-i%3;
+  const b=document.createElement('button');
+  b.setAttribute('aria-label',names[i]);
+  if(i===4){b.id='stop';b.innerHTML='<i></i>急停'}
+  else {
+    b.disabled=true;
+    b.dataset.move=[x,y,0].join(',');
+    if(y)b.dataset.side='1';
+    b.innerHTML='<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 27V5M6 15l10-10 10 10"/></svg>';
+    b.firstChild.style.transform='rotate('+Math.atan2(-y,x)+'rad)';
+  }
+  $('pad').append(b);
+}
+const moves=[...document.querySelectorAll('[data-move]')];
+const wheels=['左前','左后','右后','右前'];
+for(const i of [0,3,1,2]){
+  $('diagram').insertAdjacentHTML('beforeend','<div class="wheel"><small>'+wheels[i]+' · M'+(i+1)+'</small><b id="wheel'+i+'">—</b><i></i></div>');
+}
+wheels.forEach((label,i)=>{
+  $('pidgrid').insertAdjacentHTML('beforeend','<span>'+label+' '+(i+1)+'</span>');
+  for(const k of ['kp','ki','kd']){
+    const el=document.createElement('input'), name=k+(i+1);
+    Object.assign(el,{name,type:'number',min:0,max:100,step:0.0001,required:true});
+    el.setAttribute('list','dl_'+name);
+    el.setAttribute('aria-label',label+' '+k);
+    $('pidgrid').append(el);
+    const dl=document.createElement('datalist'); dl.id='dl_'+name; $('pid').append(dl);
+  }
+});
+function notice(text){$('notice').textContent=text}
+async function api(path, data, timeout=1400) {
+  if(preview)return window.previewApi(path,data);
+  const ac=new AbortController(), t=setTimeout(()=>ac.abort(),timeout);
+  try{
+    const options={cache:'no-store',signal:ac.signal};
+    if(data)Object.assign(options,{method:'POST',body:new URLSearchParams(data),keepalive:true});
+    const r=await fetch(path,options), j=await r.json();
+    if(!r.ok||j.ok===false)throw new Error(j.error||'设备未确认');
+    return j;
+  }finally{clearTimeout(t)}
+}
+function configPresetLabel(p){
+  return (p.name||p.ssid)+' · '+p.ip+':'+p.port+(p.has_pass?' · 已存密码':'');
+}
+function pidPresetLabel(p,i){
+  return (p.name||'PID')+' #'+(i+1)+' · Kp1 '+Number(p.kp1).toFixed(3);
+}
+function fillDatalist(id, values){
+  const dl=$(id); if(!dl)return;
+  const seen=new Set(); dl.innerHTML='';
+  for(const v of values){
+    if(v===undefined||v===null||v==='')continue;
+    const s=String(v); if(seen.has(s))continue; seen.add(s);
+    const o=document.createElement('option'); o.value=s; dl.append(o);
+  }
+}
+function renderPresets(){
+  const cs=$('configPresets');
+  cs.innerHTML='<option value="">— 选择历史配置 —</option>';
+  configPresets.forEach((p,i)=>{
+    const o=document.createElement('option');
+    o.value=String(Number.isInteger(p.id)?p.id:i);
+    o.textContent=configPresetLabel(p);
+    cs.append(o);
+  });
+  if(selectedConfigPreset<0||!configPresets.some(p=>p.id===selectedConfigPreset))selectedConfigPreset=-1;
+  cs.value=selectedConfigPreset>=0?String(selectedConfigPreset):'';
+  $('configPresetId').value=selectedConfigPreset>=0?String(selectedConfigPreset):'';
+  $('deleteConfigPreset').disabled=selectedConfigPreset<0;
+
+  const ps=$('pidPresets');
+  ps.innerHTML='<option value="">— 选择历史 PID —</option>';
+  pidPresets.forEach((p,i)=>{
+    const o=document.createElement('option');
+    o.value=String(Number.isInteger(p.id)?p.id:i);
+    o.textContent=pidPresetLabel(p,i);
+    ps.append(o);
+  });
+  if(selectedPidPreset<0||!pidPresets.some(p=>p.id===selectedPidPreset))selectedPidPreset=-1;
+  ps.value=selectedPidPreset>=0?String(selectedPidPreset):'';
+  $('deletePidPreset').disabled=selectedPidPreset<0;
+
+  for(const k of ['ssid','ip','port','ns','track','wheel_base','omega_scale','mm_per_tick']){
+    const vals=configPresets.map(p=>p[k]);
+    if(k==='port')vals.unshift(8888,8889);
+    fillDatalist('dl_'+k,vals);
+  }
+  for(let i=0;i<4;i++)for(const k of ['kp','ki','kd']){
+    const key=k+(i+1);
+    fillDatalist('dl_'+key,pidPresets.map(p=>p[key]));
+  }
+}
+async function loadPresets(){
+  const data=await api('/api/presets',null,3000);
+  configPresets=Array.isArray(data.config)?data.config:[];
+  pidPresets=Array.isArray(data.pid)?data.pid:[];
+  renderPresets();
+}
+function selectedConfigPresetData(){
+  return configPresets.find(p=>p.id===selectedConfigPreset)||null;
+}
+function updatePasswordHint(){
+  const p=selectedConfigPresetData(), ssid=$('config').elements.ssid.value;
+  $('password').placeholder=(p&&p.ssid===ssid)?(p.has_pass?'留空使用预设密码':'该预设为无密码网络'):'留空保留原密码';
+}
+function resetPasswordMode(){
+  const open=$('clearPass').checked;
+  $('password').disabled=$('reveal').disabled=open;
+  updatePasswordHint();
+}
+function loadConfigPreset(id){
+  selectedConfigPreset=id;
+  $('configPresetId').value=id>=0?String(id):'';
+  $('deleteConfigPreset').disabled=id<0;
+  const p=selectedConfigPresetData();
+  if(!p){resetPasswordMode();return}
+  const form=$('config');
+  for(const el of form.elements){
+    if(!el.name||['pass','clear_pass','preset'].includes(el.name))continue;
+    if(Object.hasOwnProperty.call(p,el.name))el.value=p[el.name];
+  }
+  $('password').value='';
+  $('password').type='password';$('reveal').textContent='显示';
+  const open=!p.has_pass;
+  $('clearPass').checked=open;
+  $('password').disabled=$('reveal').disabled=open;
+  $('kin').onchange();
+  updatePasswordHint();
+}
+function loadPidPreset(id){
+  selectedPidPreset=id;
+  $('deletePidPreset').disabled=id<0;
+  const p=pidPresets.find(x=>x.id===id);
+  if(!p)return;
+  const form=$('pid');
+  for(const el of form.elements){
+    if(el.name&&Object.hasOwnProperty.call(p,el.name))el.value=p[el.name];
+  }
+}
+async function deletePreset(kind){
+  const id=kind==='config'?selectedConfigPreset:selectedPidPreset;
+  if(id<0)return;
+  if(!confirm('删除这条预设？'))return;
+  const form=kind==='config'?$('config'):$('pid');
+  const status=form.querySelector('[role=status]');
+  try{
+    await api('/api/presets',{action:'delete',kind,id},2000);
+    if(kind==='config')selectedConfigPreset=-1;else selectedPidPreset=-1;
+    await loadPresets();
+    if(kind==='config'){$('clearPass').checked=false;resetPasswordMode()}
+    status.textContent='预设已删除';
+  }catch(e){
+    status.textContent=e.message||'删除失败';
+    renderPresets();
+  }
+}
+function canDrive(){
+  return online && !pending && !$('help').open && !$('control').hidden &&
+    ['auto','manual'].includes(snapshot.drive) && (!snapshot.owner||snapshot.owner===owner);
+}
+function render(){
+  const s=snapshot||{}, locked=s.drive==='locked', ap=s.mode==='AP';
+  const config=settings||ap;
+  $('control').hidden=config;
+  $('settings').hidden=!config;
+  $('controlLink').hidden=ap;
+  $('safety').hidden=ap;
+  $('title').textContent=ap?'配网模式':config?'设备设置':'运动控制';
+  $('controlLink').setAttribute('aria-current',config?'false':'page');
+  $('configLink').setAttribute('aria-current',config?'page':'false');
+  $('connection').textContent=preview?'模拟预览':online?'在线':snapshot?'连接中断':'未连接';
+  $('live').classList.toggle('online',online);
+  $('ip').textContent=s.ip||'—';
+  $('model').textContent=s.kin===1?'麦克纳姆轮':s.kin===0?'四轮差速':'—';
+  const mode={auto:'ROS 模式',manual:'手动模式',locked:'急停已锁定',fault:'驱动故障',maintenance:'维护中'};
+  const label=!online?'状态未知':pending?'等待确认':s.owner&&s.owner!==owner?'其他页面控制中':mode[s.drive];
+  $('driveState').textContent=$('modeLabel').textContent=label;
+  $('driveState').classList.toggle('alert',locked||s.drive==='fault');
+  $('switch').hidden=!online||(!locked&&s.drive!=='manual');
+  $('switch').textContent=locked?'解除急停':'交还 ROS';
+  $('switch').disabled=pending||!!s.owner||!!current;
+  for(const b of moves)b.disabled=!canDrive()||(!s.kin&&!!b.dataset.side);
+  wheels.forEach((_,i)=>{
+    const el=$('wheel'+i),val=online?Math.round(s.wheels[i]):0;
+    el.textContent=online?val:'—';
+    el.parentNode.classList.toggle('rev',val<0);
+    el.parentNode.style.setProperty('--pct',Math.min(100,Math.abs(val)/8)+'%');
+  });
+  for(const k of ['ros','imu','lidar']){
+    $(k).className=!online?'':s[k]?'ok':'bad';
+    $(k).title=!online?'未知':s[k]?'正常':'无连接或数据过期';
+  }
+  const loss={wifi:'WiFi 断开',ping:'心跳超时',executor:'执行器错误',none:'无'};
+  $('diagnostics').textContent=!snapshot||ap?'':[
+    online?'启动以来的统计':'已离线 · 最后一次收到的统计',
+    `运行 ${Math.floor(s.uptimeMs/1000)} s · 信号 ${s.rssi} dBm`,
+    `控制间隔 ${(s.period/1000).toFixed(1)} ms · 超期 ${s.overruns} 次`,
+    `指令超时制动 ${s.leaseStops} 次 · 心跳失败 ${s.pingMisses} 次`,
+    `ROS 建连 ${s.rosSessions} 次 · 最近断开：${loss[s.rosLastLoss]||'未知'}`,
+    `最长间隔：ROS 会话内 ${s.rosMaxGapMs||'—'} ms · IMU 采样 ${s.imuMaxGapMs||'—'} ms`,
+    `UDP 收发错误 ${s.udpErrors} 次 · 发布失败 ${s.publishErrors} 次`
+  ].join('\n');
+}
+async function poll(){
+  if(loading||pending)return;
+  loading=true;
+  const rev=revision;
+  try{
+    const s=await api('/api/status',null,1800);
+    if(rev!==revision)return;
+    if(current && (s.epoch!==current.epoch||!['auto','manual'].includes(s.drive)))resetInput();
+    snapshot=s;online=true;misses=0;
+    if((settings||s.mode==='AP')&&!ready)await loadConfig();
+  }catch(e){
+    if(rev!==revision)return;
+    // 单次超时不判定离线，连续两次失败或正在控制时才视为中断。
+    if(++misses>=2||current){online=false;if(current)release();}
+  }finally{loading=false;render()}
+}
+function resetInput(){
+  clearInterval(timer);current=null;held={};pointer=null;
+  moves.forEach(b=>b.classList.remove('on'));
+}
+async function transition(path,data){
+  const rev=++revision;
+  pending=true;render();
+  try{
+    const result=await api(path,data,1500);
+    if(rev===revision){snapshot=result;online=true;notice('')}
+  }
+  catch(e){if(rev===revision){online=false;notice('操作未确认，请检查设备状态')}}
+  finally{if(rev===revision){pending=false;render();poll()}}
+}
+function velocity(d,epoch){
+  return {owner,seq:++seq,epoch,vx:d[0]*$('maxV').value,vy:d[1]*$('maxV').value,wz:d[2]*$('maxW').value};
+}
+function release(){
+  const prev=current;
+  resetInput();
+  if(prev)transition('/api/cmd',velocity([0,0,0],prev.epoch));
+}
+function emergency(){
+  resetInput();
+  transition('/api/stop',{});
+}
+async function send(){
+  if(busy||!current||!canDrive())return;
+  const c=current;
+  busy=true;
+  try{await api('/api/cmd',velocity(c.d,c.epoch),600)}
+  catch(e){if(current===c){resetInput();notice('指令未确认，已松手停车');poll()}}
+  finally{busy=false}
+}
+function steer(d){
+  if(!canDrive())return;
+  if(!d.some(Boolean)){release();return}
+  current={d,epoch:snapshot.epoch};
+  for(const b of moves)b.classList.toggle('on',b.dataset.move===d.join(','));
+  clearInterval(timer);timer=setInterval(send,120);send();
+}
+for(const b of moves){
+  b.onpointerdown=e=>{
+    if(!canDrive()||pointer!==null||e.button!==0||Object.keys(held).length)return;
+    e.preventDefault();
+    b.setPointerCapture(e.pointerId);pointer=e.pointerId;
+    steer(b.dataset.move.split(',').map(Number));
+  };
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{if(pointer===e.pointerId)release()};
+  b.oncontextmenu=e=>e.preventDefault();
+}
+for(const id of ['stop','quickStop']){
+  $(id).onpointerdown=e=>{e.preventDefault();emergency()};
+  $(id).onclick=e=>{if(e.detail===0)emergency()};
+}
+function keyboard(){
+  const d=[0,0,0];
+  for(const k in held)keys[k].forEach((v,i)=>d[i]+=v);
+  steer(d.map(Math.sign));
+}
+window.onkeydown=e=>{
+  if(e.target.matches('input:not([type=range]),select,textarea')||e.altKey||e.metaKey||e.ctrlKey)return;
+  const k=e.key.toLowerCase();
+  if(k===' '&&snapshot?.mode!=='AP'){e.preventDefault();if(!e.repeat)emergency();return}
+  if(e.repeat||!canDrive()||pointer!==null||!keys[k]||(!snapshot.kin&&keys[k][1]))return;
+  e.preventDefault();held[k]=true;keyboard();
+};
+window.onkeyup=e=>{const k=e.key.toLowerCase();if(held[k]){delete held[k];keyboard()}};
+window.onblur=window.onpagehide=release;
+document.onvisibilitychange=()=>{if(document.hidden)release();else poll()};
+$('switch').onclick=()=>{
+  const action=snapshot.drive==='locked'?'unlock':'auto';
+  if(action==='auto'&&!confirm('交还后 ROS 指令可以启动车辆，继续吗？'))return;
+  resetInput();transition('/api/mode',{action,epoch:snapshot.epoch});
+};
+$('maxV').oninput=e=>$('v').value=(+e.target.value).toFixed(2);
+$('maxW').oninput=e=>$('w').value=(+e.target.value).toFixed(2);
+$('helpBtn').onclick=()=>{
+  release();document.querySelectorAll('details').forEach(d=>d.open=false);
+  $($('settings').hidden?'helpDrive':'helpNet').open=true;
+  $('help').showModal();$('help').scrollTop=0;render();
+};
+$('close').onclick=()=>$('help').close();
+$('help').onclose=render;
+$('reveal').onclick=()=>{
+  const pw=$('password');pw.type=pw.type==='password'?'text':'password';
+  $('reveal').textContent=pw.type==='password'?'显示':'隐藏';
+};
+$('clearPass').onchange=e=>{$('password').disabled=$('reveal').disabled=e.target.checked};
+$('configPresets').onchange=e=>{
+  const v=e.target.value;
+  if(v===''){selectedConfigPreset=-1;$('configPresetId').value='';$('deleteConfigPreset').disabled=true;$('clearPass').checked=false;resetPasswordMode();return}
+  loadConfigPreset(+v);
+};
+$('pidPresets').onchange=e=>{
+  const v=e.target.value;
+  if(v===''){selectedPidPreset=-1;$('deletePidPreset').disabled=true;return}
+  loadPidPreset(+v);
+};
+$('deleteConfigPreset').onclick=()=>deletePreset('config');
+$('deletePidPreset').onclick=()=>deletePreset('pid');
+$('config').elements.ssid.addEventListener('input',updatePasswordHint);
+$('kin').onchange=()=>{
+  $('base').readOnly=$('kin').value==='0';
+  $('base').min=$('base').readOnly?0:0.1;
+};
+async function loadConfig(){
+  const data=await api('/api/config');
+  for(const form of [$('config'),$('pid')]){
+    for(const el of form.elements)if(el.name && Object.hasOwnProperty.call(data,el.name))el.value=data[el.name];
+    form.querySelector('.action').disabled=false;
+  }
+  $('kin').onchange();
+  try{await loadPresets()}catch(e){console.warn('presets load failed',e)}
+  ready=true;
+}
+for(const f of [$('pid'),$('config')]){
+  f.onsubmit=async e=>{
+    e.preventDefault();
+    const restart=f===$('config'),msg=f.querySelector('[role=status]'),button=f.querySelector('.action');
+    if(!ready||button.disabled)return;
+    if(!online){msg.textContent='设备离线，无法保存';return}
+    if(restart&&!confirm('保存后将停车并重启，继续吗？'))return;
+    button.disabled=true;msg.textContent='正在保存…';
+    try{
+      await api(f.getAttribute('action'),new FormData(f),5000);
+      msg.textContent=restart?'已保存，设备正在重启':'PID 已保存';
+      if(!restart){
+        button.disabled=false;
+        selectedPidPreset=-1;
+        try{await loadPresets()}catch{}
+      }
+      else setTimeout(()=>preview?location.reload():location.replace('/'),4000);
+    }catch(e){msg.textContent=e.message||'保存失败';button.disabled=false}
+  };
+}
+if(settings){$('control').hidden=true;$('settings').hidden=false}
+function start(){poll();setInterval(poll,450)}
+if(preview){
+  const script=document.createElement('script');
+  script.src='preview.js';script.onload=start;
+  document.head.append(script);
+}else start();
+</script>
+</body>
+</html>

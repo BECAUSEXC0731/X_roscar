@@ -20,12 +20,12 @@
 
 void micro_ros_task(void *arg);
 
-// 下发底盘速度指令（Web 控制页 / ROS cmd_vel 共用）
-//   linear_x  m/s     前进为正
-//   linear_y  m/s     左移为正（差速模型忽略）
-//   angular_z rad/s   逆时针为正
-void Robot_ApplyVelocity(float linear_x, float linear_y, float angular_z);
-void Robot_Stop();
-
+#include <stdint.h>
+struct RosStats {
+    uint32_t sessions, pingMisses, publishErrors, maxGapMs, udpErrors;
+    const char *lastLoss;
+};
+RosStats rosStats();
+bool rosConnected();
 
 #endif

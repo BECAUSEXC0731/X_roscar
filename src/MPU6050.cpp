@@ -26,28 +26,27 @@
 #include "Wire.h"
 #include <MPU6050_light.h>
 #include "PinConfig.h"
-#include "SelfCheck.h"   // beepBuzzer
+#include "SelfCheck.h"
 MPU6050 mpu(Wire);
 
-// MPU6050_Init() 的探测结果，供里程计判断能否融合航向
+// 初始化探测结果，不代表每次读取都成功。
 static bool mpu_ready = false;
 
-// 最近一次 mpu.update() 的 millis 时刻。micro-ROS 发布 /imu 时用它反推采样时刻，
-// 而不是用发布时刻；否则 OLED/Serial/UDP 阻塞会把 IMU 数据标晚几十到几百 ms。
-static volatile uint32_t last_sample_ms_ = 0;
-
+#include "MPU6050.h"
+#include <mutex>
+static std::mutex sampleLock;
+static ImuSample sample{};
+static uint32_t maxGapMs = 0;
 
 void MPU6050_Init() {
   
-  Wire.begin(MPU_SDA, MPU_SCL);         //初始化I2C总线
+  Wire.begin(MPU_SDA, MPU_SCL);
   
-  // ⚠️ 老代码这里是 while(status!=0){}：MPU 一旦读不到就整机静默卡死，
-  //    表现为"车完全没自启也不报错"。改成有限重试 + 明确报警，不再死等。
+  // 探测失败后允许降级启动。
   byte status = 0xFF;
   for (uint8_t i = 1; i <= 3; i++) {
     status = mpu.begin();
     if (status == 0) break;
-    // Serial.printf("MPU6050 begin 失败(status=%u)，重试 %u/3\n", status, i);
     delay(100);
   }
 
@@ -55,95 +54,46 @@ void MPU6050_Init() {
 
   if (status != 0) {
     Serial.println("❌ MPU6050 未检测到！继续启动（姿态数据无效，OLED 也可能不亮）");
-    beepBuzzer(600);    // 长鸣一声提示，没有串口时也能听到
+    beepBuzzer(600);
   }
 
-  // ── 启用 I2C 旁路模式（Bypass）─────────────────────────
-  // 设置 INT_PIN_CFG 寄存器(0x37) 的 bit 1 (BYPASS_EN = 0x02)
-  // 使 MPU6050 将主 I2C 直通到 XDA/XCL，ESP32 可直接访问 OLED
-  mpu.writeData(0x37, 0x02);
-  Serial.println("I2C Bypass enabled (OLED via MPU XDA/XCL)");
+  // 设置 MPU6050 的 BYPASS_EN，让主总线可访问 OLED。
+  if (mpu_ready) mpu.writeData(0x37, 0x02);
 
-  // MPU 没读到就别做偏移校准了：校准要跑上千次读数，每次都要等 I2C 超时，
-  // 会白白卡住几十秒到几分钟
+  // 只在初始化成功后校准，期间保持静止。
   if (status == 0) {
     Serial.print("Calculating offsets, do not move MPU6050");
     delay(1000);
-    mpu.calcOffsets(true,true); // 校准角速度和加速度-------------------------------------------
-    Serial.print("Done!\n");
-  }
-  last_sample_ms_ = millis();
-}
-
-unsigned long timer = 0;
-
-void MPU6050_check() {
-  mpu.update();
-  if (millis() - timer > 1000) { // 每秒打印一次
-    Serial.print("TEMPERATURE: "); Serial.print(mpu.getTemp()); Serial.println();
-    Serial.print("ACCELERO  X: "); Serial.print(mpu.getAccX());
-    Serial.print("\tY: "); Serial.print(mpu.getAccY());
-    Serial.print("\tZ: "); Serial.println(mpu.getAccZ());
-    Serial.print("GYRO      X: "); Serial.print(mpu.getGyroX());
-    Serial.print("\tY: "); Serial.print(mpu.getGyroY());
-    Serial.print("\tZ: "); Serial.println(mpu.getGyroZ());
-    Serial.print("ACC ANGLE X: "); Serial.print(mpu.getAccAngleX());
-    Serial.print("\tY: "); Serial.println(mpu.getAccAngleY());
-    Serial.print("ANGLE     X: "); Serial.print(mpu.getAngleX());
-    Serial.print("\tY: "); Serial.print(mpu.getAngleY());
-    Serial.print("\tZ: "); Serial.println(mpu.getAngleZ());
-    Serial.println("====================================================");
-    timer = millis();
+    mpu_ready = mpu.calcOffsets(true,true);
+    Serial.println(mpu_ready ? "Done!" : "IMU calibration failed");
   }
 }
 
-// ============================================================
-// 更新 MPU 数据（每次读取前调用）
-// ============================================================
-void updateMPU() {
-  mpu.update();
-  last_sample_ms_ = millis();
+void updateMPU()
+{
+    if (!mpu_ready || !mpu.update()) return;
+    ImuSample next{millis(), mpu.getAngleX(), mpu.getAngleY(), mpu.getAngleZ(),
+        {mpu.getGyroX(),mpu.getGyroY(),mpu.getGyroZ()},
+        {mpu.getAccX(),mpu.getAccY(),mpu.getAccZ()}};
+    std::lock_guard<std::mutex> guard(sampleLock);
+    const uint32_t gap = next.stamp - sample.stamp;
+    if (sample.stamp && gap > maxGapMs) maxGapMs = gap;
+    sample = next;
 }
 
-uint32_t MPU6050_LastSampleMs() {
-  return last_sample_ms_;
+bool imuSample(ImuSample &out)
+{
+    std::lock_guard<std::mutex> guard(sampleLock);
+    out = sample;
+    return out.stamp && millis() - out.stamp < 250;
 }
 
-bool MPU6050_IsReady() {
-  return mpu_ready;
+uint32_t imuMaxGapMs()
+{
+    std::lock_guard<std::mutex> guard(sampleLock);
+    return maxGapMs;
 }
 
-// ============================================================
-// 获取偏航角（Z 轴旋转，单位：度）
-// ============================================================
-float getMPUYaw() {
-  return mpu.getAngleZ();
-}
-
-// ============================================================
-// 获取俯仰角（X 轴，单位：度）
-// ============================================================
-float getMPUPitch() {
-  return mpu.getAngleX();
-}
-
-// ============================================================
-// 获取翻滚角（Y 轴，单位：度）
-// ============================================================
-float getMPURoll() {
-  return mpu.getAngleY();
-}
-
-// ============================================================
-// 陀螺仪数据（度/秒）
-// ============================================================
-float getMPUGyroX() { return mpu.getGyroX(); }
-float getMPUGyroY() { return mpu.getGyroY(); }
-float getMPUGyroZ() { return mpu.getGyroZ(); }
-
-// ============================================================
-// 加速度计数据（单位：g，1g = 9.81 m/s²）
-// ============================================================
-float getMPUAccelX() { return mpu.getAccX(); }
-float getMPUAccelY() { return mpu.getAccY(); }
-float getMPUAccelZ() { return mpu.getAccZ(); }
+bool imuFresh() { ImuSample s; return imuSample(s); }
+bool MPU6050_IsReady() { return mpu_ready; }
+float getMPUYaw() { return mpu.getAngleZ(); }

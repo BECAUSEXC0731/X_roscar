@@ -17,23 +17,9 @@
 #include "Kinematics.h"
 #include "Arduino.h"
 
-extern float Velocity[WHEEL_NUM];
-
-// 默认值与改造前的差速模型完全一致：老设备 NVS 里没有运动学参数时行为不变
 static KinematicsConfig cfg_ = {KIN_DIFF, 165.0f, 0.0f, 1.0f};
 
-int64_t last_time_K = 0;
-odom_t odom;
-
-// 航向融合增益：每个里程计周期把轮速积分出的角度往 MPU 航向拉一点。
-// 2026-12-06：实测固件 MPU yaw 与轮速角速度存在约 90° 的方向不一致，
-// 融合会把 odom x/y 的积分方向拉偏（前进时横着走）。
-// ROS EKF 的航向由 /imu_rotated 的 vyaw 负责，固件 odom 只用轮速角积分 x/y。
-#define ODOM_YAW_FUSE_GAIN 0.0f
-
-// ω = 1rad/s 时单侧轮速的变化量：
-//   差速 → 轮距/2        麦轮 → (轮距+轴距)/2
-// 正逆解共用同一个 k，保证两者互为逆运算；角速度校准系数也在这里统一生效。
+// 正逆解使用同一有效旋转半径。
 static float rotation_radius()
 {
     float base = (cfg_.type == KIN_MECANUM)
@@ -51,10 +37,6 @@ void Kinematics_SetConfig(const KinematicsConfig &cfg)
     if (cfg_.wheel_base < 0.0f) cfg_.wheel_base = 0.0f;
     if (cfg_.omega_scale <= 0.0f) cfg_.omega_scale = 1.0f;
 
-    // Serial.printf("[运动学] 模型=%s 轮距=%.1fmm 轴距=%.1fmm 角速度系数=%.3f\n",
-                  // cfg_.type == KIN_MECANUM ? "麦克纳姆" : "差速",
-                  // cfg_.track, cfg_.wheel_base, cfg_.omega_scale);
-
     if (cfg_.type == KIN_MECANUM && cfg_.wheel_base <= 0.0f)
         Serial.println("[运动学] ⚠️ 麦轮模式轴距为 0，原地旋转速度会错，请在配网页填写轴距");
 }
@@ -64,10 +46,9 @@ const KinematicsConfig &Kinematics_GetConfig()
     return cfg_;
 }
 
-// 运动学逆解，输出机器人的轮速
 void Kinematics_inverse(float linear_x, float linear_y, float angular_z, float out[WHEEL_NUM])
 {
-    // 电机正转方向即用户定义的物理车头；不要在这里翻转前进符号。
+    // 前进方向由电机接线配置决定。
     float rot = angular_z * rotation_radius();
 
     if (cfg_.type == KIN_MECANUM)
@@ -79,7 +60,6 @@ void Kinematics_inverse(float linear_x, float linear_y, float angular_z, float o
     }
     else
     {
-        // 差速底盘没有横向自由度，linear_y 直接忽略
         out[WHEEL_FL] = linear_x - rot;
         out[WHEEL_RL] = linear_x - rot;
         out[WHEEL_RR] = linear_x + rot;
@@ -87,7 +67,6 @@ void Kinematics_inverse(float linear_x, float linear_y, float angular_z, float o
     }
 }
 
-// 运动学正解，输出机器人的线速度和角速度
 void Kinematics_forward(const float wheel[WHEEL_NUM],
                         float *out_linear_x, float *out_linear_y, float *out_angular_z)
 {
@@ -110,7 +89,6 @@ void Kinematics_forward(const float wheel[WHEEL_NUM],
     }
 }
 
-// 将角度归一化到 -PI ~ PI
 float angle_normalize(float angle)
 {
     while (angle > PI) angle -= 2.0f * PI;
@@ -118,43 +96,14 @@ float angle_normalize(float angle)
     return angle;
 }
 
-// 里程计更新
-void odom_update(float mpu_yaw_deg, bool mpu_valid)
+void odom_update(odom_t &odom, const float displacement[4], const float velocity[4])
 {
-    int64_t now_K = millis();
-    if (last_time_K == 0)
-    { // 第一次只建立时间基准，避免把开机到现在的时长当成 dt 积进去
-        last_time_K = now_K;
-        return;
-    }
-
-    float dt_s = float(now_K - last_time_K) / 1000.0f;
-    last_time_K = now_K;
-    if (dt_s <= 0.0f) return;
-
-    Kinematics_forward(Velocity, &odom.linear_speed, &odom.lateral_speed, &odom.angular_speed);
-
-    // 轮速积分得到航向的短期变化
-    odom.angle = angle_normalize(odom.angle + odom.angular_speed * dt_s);
-
-    // 再用 MPU 航向做慢速修正：打滑时轮速算出的转角会偏，用陀螺拉回来
-    static float mpu_yaw_offset = 0.0f;
-    static bool  mpu_yaw_offset_ready = false;
-    if (mpu_valid && ODOM_YAW_FUSE_GAIN > 0.0f)
-    {
-        if (!mpu_yaw_offset_ready)
-        { // 以首次运行时的 MPU 航向为 0 点，保持 odom.angle 从 0 开始
-            mpu_yaw_offset = mpu_yaw_deg;
-            mpu_yaw_offset_ready = true;
-        }
-        float yaw_rad = (mpu_yaw_deg - mpu_yaw_offset) * DEG_TO_RAD;
-        float err = angle_normalize(yaw_rad - odom.angle);
-        odom.angle = angle_normalize(odom.angle + err * ODOM_YAW_FUSE_GAIN);
-    }
-
-    // 车体系 → 世界系：横移量要随航向一起旋转
-    float c = cosf(odom.angle);
-    float s = sinf(odom.angle);
-    odom.x += (odom.linear_speed * c - odom.lateral_speed * s) * dt_s / 1000.0f;
-    odom.y += (odom.linear_speed * s + odom.lateral_speed * c) * dt_s / 1000.0f;
+    float dx, dy, da;
+    Kinematics_forward(displacement, &dx, &dy, &da);
+    Kinematics_forward(velocity, &odom.linear_speed, &odom.lateral_speed, &odom.angular_speed);
+    // 位姿使用原始轮增量和中点航向，避免滤波与网络发布延迟影响积分。
+    float mid = odom.angle + da * 0.5f;
+    odom.x += (dx * cosf(mid) - dy * sinf(mid)) * 0.001f;
+    odom.y += (dx * sinf(mid) + dy * cosf(mid)) * 0.001f;
+    odom.angle = angle_normalize(odom.angle + da);
 }

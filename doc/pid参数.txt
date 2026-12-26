@@ -1,0 +1,25 @@
+
+//mc
+控制器	轮子	Kp	Ki	Kd
+电机1	左前 FL	0.30	0.05	0.01
+电机2	左后 RL	0.30	0.03	0.01
+电机3	右后 RR	0.15	0.03	0.01
+电机4	右前 FR	0.10	0.015	0.0
+
+
+//diff
+#define KP1 0.28
+#define KI1 0.10
+#define KD1 0.01
+
+#define KP2 0.254
+#define KI2 0.08
+#define KD2 0.05
+
+#define KP3 0.255
+#define KI3 0.08
+#define KD3 0.01
+
+#define KP4 0.255
+#define KI4 0.09
+#define KD4 0.01

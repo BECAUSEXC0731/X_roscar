@@ -18,9 +18,6 @@
 #include <Motor_control.h>
 #include "PinConfig.h"
 
-// ============================================================
-// 每个电机的引脚与配置
-// ============================================================
 static const motor_cfg_t motor_cfg[] = {
     // { IN1, IN2, PWM, ledc_ch, reverse }
     { MOTOR1_IN1, MOTOR1_IN2, MOTOR1_PWM, 0, false },  // 电机1
@@ -29,16 +26,14 @@ static const motor_cfg_t motor_cfg[] = {
     { MOTOR4_IN1, MOTOR4_IN2, MOTOR4_PWM, 3, true  },  // 电机4
 };
 
-#define MOTOR_COUNT  (sizeof(motor_cfg) / sizeof(motor_cfg[0]))
+constexpr int MOTOR_COUNT = sizeof(motor_cfg) / sizeof(motor_cfg[0]);
 
-// 死区：低于此 PWM 值电机转不动，直接跳过
+// 非零占空比下限（8 位 LEDC 计数）。
 #define MOTOR_DEAD_ZONE  5
 
-// ============================================================
-// 一次性初始化所有电机 — 放到 setup() 开头调用一次
-// ============================================================
-void My_motor::Motor_Setup()
+bool My_motor::Motor_Setup()
 {
+    bool ok = true;
     for (int i = 0; i < MOTOR_COUNT; i++) {
         const auto &m = motor_cfg[i];
 
@@ -46,7 +41,7 @@ void My_motor::Motor_Setup()
         pinMode(m.pin_in2, OUTPUT);
         pinMode(m.pin_pwm, OUTPUT);
 
-        ledcSetup(m.ledc_ch, 20000, 8);
+        if (!ledcSetup(m.ledc_ch, 20000, 8)) ok = false;
         ledcAttachPin(m.pin_pwm, m.ledc_ch);
 
         // 初始状态：刹车
@@ -54,17 +49,15 @@ void My_motor::Motor_Setup()
         digitalWrite(m.pin_in2, HIGH);
         ledcWrite(m.ledc_ch, 0);
     }
+    return ok;
 }
 
-// ============================================================
-// 设置 IN1/IN2 方向电平
-// ============================================================
 void My_motor::set_direction(int ID, bool forward)
 {
     if (ID < 1 || ID > MOTOR_COUNT) return;
     const auto &m = motor_cfg[ID - 1];
 
-    // reverse ^ forward：异或，硬件反接时自动翻转方向
+    // 按接线配置翻转方向。
     bool in1 =  forward ^ m.reverse;
     bool in2 = !forward ^ m.reverse;
 
@@ -72,22 +65,17 @@ void My_motor::set_direction(int ID, bool forward)
     digitalWrite(m.pin_in2, in2 ? HIGH : LOW);
 }
 
-// ============================================================
-// 运行电机：pwm = -100 ~ 100
-//   正值 → 正转，负值 → 反转，接近 0 → 刹车
-// ============================================================
+// 有符号 PWM 百分比，绝对值小于 0.5 时刹车。
 void My_motor::Motor_Run(int ID, float pwm)
 {
     if (ID < 1 || ID > MOTOR_COUNT) return;
     const auto &m = motor_cfg[ID - 1];
 
-    // pwm 接近 0 → 刹车
-    if (fabs(pwm) < 0.5f) {
+    if (!isfinite(pwm) || fabs(pwm) < 0.5f) {
         Motor_Brake(ID);
         return;
     }
 
-    // 限幅
     if (pwm >  100.0f) pwm =  100.0f;
     if (pwm < -100.0f) pwm = -100.0f;
 
@@ -95,7 +83,6 @@ void My_motor::Motor_Run(int ID, float pwm)
     float speed = fabs(pwm) / 100.0f;         // 0.0 ~ 1.0
     int duty = (int)(speed * 255);
 
-    // 死区补偿：低于阈值则直接拉到最小值，避免电机堵转不转
     if (duty > 0 && duty < MOTOR_DEAD_ZONE) {
         duty = MOTOR_DEAD_ZONE;
     }
@@ -104,9 +91,6 @@ void My_motor::Motor_Run(int ID, float pwm)
     ledcWrite(m.ledc_ch, duty);
 }
 
-// ============================================================
-// 刹车：IN1=H, IN2=H  → 电机端子短路，急停
-// ============================================================
 void My_motor::Motor_Brake(int ID)
 {
     if (ID < 1 || ID > MOTOR_COUNT) return;
@@ -117,9 +101,6 @@ void My_motor::Motor_Brake(int ID)
     ledcWrite(m.ledc_ch, 0);
 }
 
-// ============================================================
-// 滑行：IN1=L, IN2=L  → 电机自由转动
-// ============================================================
 void My_motor::Motor_Coast(int ID)
 {
     if (ID < 1 || ID > MOTOR_COUNT) return;

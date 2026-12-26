@@ -17,17 +17,14 @@
 #ifndef NEWENCODER_H
 #define NEWENCODER_H 
 
-// 设置每个编码器计数对应的轮子位移（mm/tick）。
-// 允许范围 0.001 ~ 20.0；超出范围忽略，保持原值。
 void Encoder_SetMmPerTick(float mm);
 float Encoder_GetMmPerTick();
 
 void Encoder_Check();
 
-// 固定 20ms 窗口测速；返回 true 表示产生了新速度（主循环据此跑 50Hz PID）
-bool Velocity_Check();
+// 周期任务调用；同时返回本周期各轮位移（mm）。
+bool Velocity_Check(float displacement[4]);
 
-void Encoder_Init();
+bool Encoder_Init();
 #endif
-
 

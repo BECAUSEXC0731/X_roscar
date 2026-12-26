@@ -52,14 +52,12 @@ byte MPU6050::begin(int gyro_config_num, int acc_config_num)
     chip_type = CHIP_LSM6DS3;
   }
 
+  if (status != 0) return status;
   if (chip_type == CHIP_MPU6050)
   {
-    writeData(MPU6050_SMPLRT_DIV_REGISTER, 0x00);
-    writeData(MPU6050_CONFIG_REGISTER, 0x00);
-    setGyroConfig(gyro_config_num);
-    setAccConfig(acc_config_num);
-
-    this->update();
+    if (writeData(MPU6050_SMPLRT_DIV_REGISTER, 0x00) ||
+        writeData(MPU6050_CONFIG_REGISTER, 0x00) ||
+        setGyroConfig(gyro_config_num) || setAccConfig(acc_config_num) || !update()) return 1;
     angleX = this->getAccAngleX();
     angleY = this->getAccAngleY();
     preInterval = millis(); // may cause lack of angular accuracy if begin() is much before the first update()
@@ -185,7 +183,7 @@ void MPU6050::setFilterAccCoef(float acc_coeff)
 
 /* CALC OFFSET */
 
-void MPU6050::calcOffsets(bool is_calc_gyro, bool is_calc_acc)
+bool MPU6050::calcOffsets(bool is_calc_gyro, bool is_calc_acc)
 {
   if (is_calc_gyro)
   {
@@ -197,9 +195,15 @@ void MPU6050::calcOffsets(bool is_calc_gyro, bool is_calc_acc)
   }
   float ag[6] = {0, 0, 0, 0, 0, 0}; // 3*acc, 3*gyro
 
-  for (int i = 0; i < CALIB_OFFSET_NB_MES; i++)
+  int misses = 0;
+  for (int i = 0; i < CALIB_OFFSET_NB_MES;)
   {
-    this->fetchData();
+    if (!fetchData()) {
+      if (++misses > CALIB_OFFSET_NB_MES) return false;
+      delay(1);
+      continue;
+    }
+    ++i;
     ag[0] += accX;
     ag[1] += accY;
     ag[2] += (accZ - 1.0);
@@ -222,18 +226,18 @@ void MPU6050::calcOffsets(bool is_calc_gyro, bool is_calc_acc)
     gyroYoffset = ag[4] / CALIB_OFFSET_NB_MES;
     gyroZoffset = ag[5] / CALIB_OFFSET_NB_MES;
   }
+  return true;
 }
 
 /* UPDATE */
 
-void MPU6050::fetchData()
+bool MPU6050::fetchData()
 {
   if (chip_type == CHIP_MPU6050)
   {
     wire->beginTransmission(address);
     wire->write(MPU6050_ACCEL_OUT_REGISTER);
-    wire->endTransmission(false);
-    wire->requestFrom(address, (uint8_t)14);
+    if (wire->endTransmission(false) || wire->requestFrom(address, (uint8_t)14) != 14) return false;
 
     int16_t rawData[7]; // [ax,ay,az,temp,gx,gy,gz]
 
@@ -254,6 +258,7 @@ void MPU6050::fetchData()
   else if (chip_type == CHIP_LSM6DS3)
   {
     byte status = readData(0x1E);
+    if (status == 0xff || !(status & (LSM6DS3_OUT_STATUS_MASK_G | LSM6DS3_OUT_STATUS_MASK_XL))) return false;
     // 有温度了
     if (status & LSM6DS3_OUT_STATUS_MASK_TEMP)
     {
@@ -271,8 +276,7 @@ void MPU6050::fetchData()
     {
       wire->beginTransmission(address);
       wire->write(LSM6DS3_OUT_G_REGISTER);
-      wire->endTransmission(false);
-      wire->requestFrom(address, (uint8_t)6);
+      if (wire->endTransmission(false) || wire->requestFrom(address, (uint8_t)6) != 6) return false;
       int16_t rawData[3];
       for (int i = 0; i < 3; i++)
       {
@@ -288,8 +292,7 @@ void MPU6050::fetchData()
     {
       wire->beginTransmission(address);
       wire->write(LSM6DS3_OUT_XL_REGISTER);
-      wire->endTransmission(false);
-      wire->requestFrom(address, (uint8_t)6);
+      if (wire->endTransmission(false) || wire->requestFrom(address, (uint8_t)6) != 6) return false;
       int16_t rawData[3];
       for (int i = 0; i < 3; i++)
       {
@@ -302,12 +305,12 @@ void MPU6050::fetchData()
       accZ = (!upsideDownMounting - upsideDownMounting) * ((float)rawData[2]) / acc_lsb_to_g - accZoffset;
     }
   }
+  return true;
 }
 
-void MPU6050::update()
+bool MPU6050::update()
 {
-  // retrieve raw data
-  this->fetchData();
+  if (!this->fetchData()) return false;
 
   // estimate tilt angles: this is an approximation for small angles!
   float sgZ = accZ < 0 ? -1 : 1;                                              // allow one angle to go from -180 to +180 degrees
@@ -317,10 +320,12 @@ void MPU6050::update()
   unsigned long Tnew = millis();
   float dt = (Tnew - preInterval) * 1e-3;
   preInterval = Tnew;
+  if (dt > 0.25f) dt = 0;
 
   // Correctly wrap X and Y angles (special thanks to Edgar Bonet!)
   // https://github.com/gabriel-milan/TinyMPU6050/issues/6
   angleX = wrap(filterGyroCoef * (angleAccX + wrap(angleX + gyroX * dt - angleAccX, 180)) + (1.0 - filterGyroCoef) * angleAccX, 180);
   angleY = wrap(filterGyroCoef * (angleAccY + wrap(angleY + sgZ * gyroY * dt - angleAccY, 90)) + (1.0 - filterGyroCoef) * angleAccY, 90);
   angleZ += gyroZ * dt; // not wrapped
+  return true;
 }

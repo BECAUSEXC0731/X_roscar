@@ -18,13 +18,7 @@
 #define Kinematics_h
 #include "Arduino.h"
 
-// ============================================================
-// 轮子下标约定（与电机 / 编码器编号一一对应，不可随意调换）
-//   0 → 电机1 / 编码器0   左前 FL
-//   1 → 电机2 / 编码器1   左后 RL
-//   2 → 电机3 / 编码器2   右后 RR
-//   3 → 电机4 / 编码器3   右前 FR
-// ============================================================
+// 轮序：左前、左后、右后、右前。电机编号为下标 + 1。
 #define WHEEL_FL   0
 #define WHEEL_RL   1
 #define WHEEL_RR   2
@@ -73,12 +67,7 @@ typedef struct
     float angular_speed;  // rad/s
 } odom_t;
 
-extern odom_t odom;
-
-// 里程计更新（在 micro-ROS 定时器里周期调用）
-//   mpu_yaw_deg  外部航向（MPU 偏航角，单位度），用于抑制打滑带来的角度漂移
-//   mpu_valid    mpu_yaw_deg 是否有效；为 false 时退化为纯轮速积分
-void odom_update(float mpu_yaw_deg = 0.0f, bool mpu_valid = false);
+void odom_update(odom_t &odom, const float displacement[4], const float velocity[4]);
 
 // 把角度归一化到 -PI ~ PI
 float angle_normalize(float angle);

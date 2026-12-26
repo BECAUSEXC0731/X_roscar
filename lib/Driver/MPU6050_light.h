@@ -64,7 +64,7 @@ public:
 	byte writeData(byte reg, byte data);
 	byte readData(byte reg);
 
-	void calcOffsets(bool is_calc_gyro = true, bool is_calc_acc = true);
+	bool calcOffsets(bool is_calc_gyro = true, bool is_calc_acc = true);
 	void calcGyroOffsets() { calcOffsets(true, false); }; // retro-compatibility with v1.0.0
 	void calcAccOffsets() { calcOffsets(false, true); };  // retro-compatibility with v1.0.0
 
@@ -112,8 +112,8 @@ public:
 	float getAngleZ() { return angleZ; };
 
 	// INLOOP UPDATE
-	void fetchData(); // user should better call 'update' that includes 'fetchData'
-	void update();
+	bool fetchData(); // user should better call 'update' that includes 'fetchData'
+	bool update();
 
 	// UPSIDE DOWN MOUNTING
 	bool upsideDownMounting = false;

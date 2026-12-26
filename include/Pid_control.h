@@ -14,36 +14,15 @@
  * limitations under the License.
  */
 
-#ifndef PID_CONTROL_H
-#define PID_CONTROL_H
-#include "Arduino.h"
+#pragma once
 #include "Pid.h"
 
-
-void Pid_controller_init();
-void Pid_ApplyParams();   // 从 ConfigManager 读取 PID 参数并立即应用到 4 个控制器
-
-void Pid_controller_run(float TARGET);//一次控制所有电机
-
-
-class PID_run
-{
+class WheelControl {
 public:
-    PID_run() = default;
-   
+    void tune(float kp, float ki, float kd);
+    float step(float target, float measured);
+    void reset();
 private:
-    int ID_ = 0;
-    float TARGET_ = 0;         // 必须初始化，低速防反转逻辑会用到
-    float lastOutput_ = 0;     // 上次 PID 输出值（用于缓动限幅）
-
-public:
-    void Pid_run_();
-    void Pid_setgoal(int ID,float TARGET);
+    PIDController pid_;
+    float output_ = 0;
 };
-
-
-
-
-extern PID_run run[4];
-extern PIDController pid_controller[4];
-#endif

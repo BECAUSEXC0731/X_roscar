@@ -22,7 +22,7 @@
 
 // 配网数据结构：存到 NVS 闪存，掉电不丢
 struct ConfigData {
-    char ssid[32];       // 手机热点名称
+    char ssid[33];       // 手机热点名称
     char password[64];   // 热点密码
     char agent_ip[64];   // 运行 micro_ros_agent 的电脑 IP 或 mDNS 主机名（如 laptop.local）
     uint16_t agent_port; // micro-ROS Agent UDP 端口：8888 / 8889
@@ -38,6 +38,19 @@ struct ConfigData {
     float   pid_kp[4];
     float   pid_ki[4];
     float   pid_kd[4];
+};
+
+// 常用配置预设：存 NVS，最多保留 kPresetSlots 条，最近使用的排在最前。
+static constexpr uint8_t kPresetSlots = 6;
+struct ConfigPreset {
+    char name[56];
+    ConfigData config;   // 含密码，仅在设备端保存，API 不回传
+};
+struct PidPreset {
+    char name[56];
+    float kp[4];
+    float ki[4];
+    float kd[4];
 };
 
 class ConfigManager {
@@ -62,16 +75,32 @@ private:
 
     void registerRoutes();
     void handleRoot();      // Web: 控制页（配网模式下直接显示配置页）
-    void handleConfigPage();// Web: 配置页
+    void handleConfigPage();
+    void handleMode();
     void handleSave();      // Web: 保存配置
     void handleApiCmd();    // Web: 下发底盘速度指令
-    void handleApiStop();   // Web: 立即停车
+    void handleApiStop();
     void handleApiStatus(); // Web: 实时状态 JSON
     void handleApiPid();    // Web: 保存并应用 PID 参数
+    void handleApiPresets(); // Web: 列出 / 删除常用预设
     void handleNotFound();  // Web: 404
-    bool saveToNVS();       // 写 NVS，返回是否成功
+    bool saveToNVS(const ConfigData &candidate);       // 写 NVS，返回是否成功
     bool loadFromNVS();
     void loadKinematicsDefaults(); // 运动学参数默认值（老固件升级时 NVS 里没有这些 key）
+
+    // 常用预设（独立 NVS 命名空间 presets，不影响现有双槽配置）
+    void ensurePresetsLoaded();
+    void loadPresets();
+    bool saveConfigPresets();
+    bool savePidPresets();
+    void rememberConfigPreset(const ConfigData &cfg);
+    void rememberPidPreset(const ConfigData &cfg);
+
+    ConfigPreset configPresets_[kPresetSlots];
+    PidPreset pidPresets_[kPresetSlots];
+    uint8_t configPresetCount_;
+    uint8_t pidPresetCount_;
+    bool presetsLoaded_;
 };
 
 extern ConfigManager configManager;

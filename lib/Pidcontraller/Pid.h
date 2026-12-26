@@ -34,7 +34,7 @@ public:
     float update(float current);                // 提供当前值，返回下次输出值，也就是PID的结果
     void Set_Target(float target);              // 设置目标值
     void Set_Pid(float Kp, float Ki, float Kd); // 设置PID的参数
-    void Reset();                               // 重置PID
+    void Reset();  // 清除动态状态，保留增益与限幅。                               // 重置PID
     void Out_limit(float max, float min);       // 设置输出限幅
 };
 

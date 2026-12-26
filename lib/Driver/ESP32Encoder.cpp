@@ -149,11 +149,8 @@ void ESP32Encoder::attach(int a, int b, encType et) {
 		}
 	}
 	if (index == MAX_ESP32_ENCODERS) {
-		while(1){
-			ESP_LOGE(TAG_ENCODER, "Too many encoders, FAIL!");
-			delay(100);
-		}
-		
+		ESP_LOGE(TAG_ENCODER, "No free PCNT unit");
+		return;
 	}
 
 	// Set data now that pin attach checks are done
@@ -191,7 +188,7 @@ void ESP32Encoder::attach(int a, int b, encType et) {
 	r_enc_config		.counter_h_lim = _INT16_MAX;
 	r_enc_config		.counter_l_lim = _INT16_MIN ;
 
-	pcnt_unit_config(&r_enc_config);
+	if (pcnt_unit_config(&r_enc_config) != ESP_OK) return;
 
 	// Configure channel 0
 	r_enc_config.pulse_gpio_num = bPinNumber; //make prior control into signal
@@ -214,15 +211,15 @@ void ESP32Encoder::attach(int a, int b, encType et) {
 		r_enc_config.lctrl_mode = PCNT_MODE_REVERSE;    // prior high mode is now low
 		r_enc_config.hctrl_mode = PCNT_MODE_KEEP; // prior low mode is now high
 	}
-	pcnt_unit_config(&r_enc_config);
+	if (pcnt_unit_config(&r_enc_config) != ESP_OK) return;
 
 	// Filter out bounces and noise
 	setFilter(250); // Filter Runt Pulses
 
 	/* Enable events on maximum and minimum limit values */
-	pcnt_event_enable(unit, PCNT_EVT_H_LIM);
-	pcnt_event_enable(unit, PCNT_EVT_L_LIM);
-	pcnt_counter_pause(unit); // Initial PCNT init
+	if (pcnt_event_enable(unit, PCNT_EVT_H_LIM) != ESP_OK ||
+	    pcnt_event_enable(unit, PCNT_EVT_L_LIM) != ESP_OK ||
+	    pcnt_counter_pause(unit) != ESP_OK) return;
 	/* Register ISR service and enable interrupts for PCNT unit */
 	if(! attachedInterrupt){
 #if ( defined(CONFIG_IDF_TARGET_ESP32S2) || defined(CONFIG_IDF_TARGET_ESP32C6) ) // esp32-s2 and -c6 are single core, no ipc call
@@ -254,6 +251,7 @@ void ESP32Encoder::attach(int a, int b, encType et) {
 	// Add ISR handler for this unit
 	if (pcnt_isr_handler_add(unit, esp32encoder_pcnt_intr_handler, this) != ESP_OK) {
 		ESP_LOGE(TAG_ENCODER, "Encoder install interrupt handler for unit %d failed", unit);
+		return;
 	}
 
 	if (always_interrupt){
@@ -262,9 +260,9 @@ void ESP32Encoder::attach(int a, int b, encType et) {
 		pcnt_event_enable(unit, PCNT_EVT_THRES_0);
 		pcnt_event_enable(unit, PCNT_EVT_THRES_1);
 	}
-	pcnt_counter_clear(unit);
-	pcnt_intr_enable(unit);
-	pcnt_counter_resume(unit);
+	if (pcnt_counter_clear(unit) != ESP_OK ||
+	    pcnt_intr_enable(unit) != ESP_OK ||
+	    pcnt_counter_resume(unit) != ESP_OK) return;
 
 	attached = true;
 

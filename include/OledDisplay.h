@@ -30,19 +30,16 @@ class OledDisplay {
 public:
     OledDisplay();
 
-    // 初始化 OLED（Wire.begin(11,12) 在内部调用）
+    // 调用前初始化共享 I2C 总线。
     bool begin();
 
-    // 一次性显示初始化消息
     void showInitMessage(const char *msg);
 
-    // 设置 IP 地址（在 WiFi 连接后调用）
     void setIP(const char *ip);
 
-    // 刷新界面：IP + 4 路轮速（带正负号）+ 航向角，限频 10Hz
+    // 显示 IP、轮速、航向和运行时间，最高 2 Hz。
     void updateDisplay(const float speeds[4], float yawDeg);
 
-    // 清屏
     void clear();
 
 private:
@@ -50,6 +47,10 @@ private:
     bool initialized_;
     char ip_[16];
     unsigned long lastUpdateMs_;
+    static constexpr uint8_t pageCount = OLED_SCREEN_H / 8;
+    uint8_t nextPage_ = pageCount;
+    bool sendPage(uint8_t page);
+    void drawFrame(const float speeds[4], float yawDeg);
     void drawMiniBar(int x, int y, int w, int h, float speed, float maxSpeed);
 };
 
